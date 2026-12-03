@@ -1,10 +1,14 @@
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import sharp from 'sharp';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
+import ffprobeInstaller from '@ffprobe-installer/ffprobe';
 import { ExifTool } from 'exiftool-vendored';
 import { LocationCache } from '../src/models/LocationCache.js';
 import { MediaFile } from '../src/models/MediaFile.js';
@@ -13,8 +17,11 @@ import { reverseGeocode } from '../src/services/geocoder.js';
 import {
   extractImageMetadataAndThumb,
   shutdownExifTool,
+  transcodeVideoForBrowser,
 } from '../src/services/metadataExtractor.js';
 import { convertImageToWebpFile } from '../src/services/mediaConcurrency.js';
+
+const execFileAsync = promisify(execFile);
 
 let mongod: MongoMemoryServer;
 let tmpDir: string;
@@ -205,5 +212,49 @@ describe('Phase 3 — Media Discovery, EXIF Priority, Thumbnails & Deduplication
         quality: 80,
       }),
     ).rejects.toThrow();
+  });
+
+  it('transcodes HEVC MOV video into browser-compatible H.264/AAC MP4', async () => {
+    const hevcMov = path.join(tmpDir, 'sample-hevc.mov');
+    const compatMp4 = path.join(tmpDir, 'sample-compat.mp4');
+
+    // Generate a 1-second synthetic HEVC + AAC MOV clip
+    await execFileAsync(ffmpegInstaller.path, [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=320x240:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=44100:cl=mono',
+      '-t',
+      '1',
+      '-c:v',
+      'libx265',
+      '-c:a',
+      'aac',
+      hevcMov,
+    ]);
+
+    await transcodeVideoForBrowser(hevcMov, compatMp4);
+
+    const probeRes = await execFileAsync(ffprobeInstaller.path, [
+      '-v',
+      'quiet',
+      '-print_format',
+      'json',
+      '-show_streams',
+      compatMp4,
+    ]);
+    const parsed = JSON.parse(probeRes.stdout) as {
+      streams: Array<{ codec_type: string; codec_name: string; pix_fmt?: string }>;
+    };
+    const vStream = parsed.streams.find((s) => s.codec_type === 'video');
+    const aStream = parsed.streams.find((s) => s.codec_type === 'audio');
+    expect(vStream?.codec_name).toBe('h264');
+    expect(vStream?.pix_fmt).toBe('yuv420p');
+    expect(aStream?.codec_name).toBe('aac');
   });
 });

@@ -380,3 +380,85 @@ export async function extractVideoMetadataAndThumb(params: {
     thumbnailGenerated,
   };
 }
+
+export async function transcodeVideoForBrowser(
+  sourcePath: string,
+  outputPath: string,
+): Promise<void> {
+  let videoCodec: string | undefined;
+  let pixFmt: string | undefined;
+  let audioCodec: string | undefined;
+  let hasAudio = false;
+
+  try {
+    const probe = await runFfprobe(sourcePath);
+    const vStream = probe.streams.find((s) => s.codec_type === 'video');
+    const aStream = probe.streams.find((s) => s.codec_type === 'audio');
+    videoCodec = vStream?.codec_name?.toLowerCase();
+    pixFmt = vStream?.pix_fmt?.toLowerCase();
+    hasAudio = Boolean(aStream);
+    audioCodec = aStream?.codec_name?.toLowerCase();
+  } catch {
+    // Proceed with safe full transcode when ffprobe metadata is unavailable
+  }
+
+  await fs.mkdir(path.dirname(outputPath), { recursive: true });
+  const tempOut = `${outputPath}.${process.pid}.${Date.now()}.tmp.mp4`;
+
+  const canCopyVideo = videoCodec === 'h264' && (!pixFmt || pixFmt === 'yuv420p' || pixFmt === 'yuvj420p');
+  const canCopyAudio = !hasAudio || audioCodec === 'aac';
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const cmd = ffmpeg(sourcePath).inputOptions(['-threads', '1']);
+      const outOpts: string[] = [
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0?',
+        '-movflags',
+        '+faststart',
+        '-max_muxing_queue_size',
+        '1024',
+      ];
+
+      if (canCopyVideo) {
+        outOpts.push('-c:v', 'copy');
+      } else {
+        outOpts.push(
+          '-threads',
+          '1',
+          '-vf',
+          "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'",
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-crf',
+          '24',
+          '-pix_fmt',
+          'yuv420p',
+        );
+      }
+
+      if (hasAudio) {
+        if (canCopyAudio) {
+          outOpts.push('-c:a', 'copy');
+        } else {
+          outOpts.push('-c:a', 'aac', '-b:a', '128k');
+        }
+      }
+
+      cmd
+        .outputOptions(outOpts)
+        .on('end', () => resolve())
+        .on('error', (err) => reject(err))
+        .save(tempOut);
+    });
+
+    await fs.rename(tempOut, outputPath);
+  } catch (err) {
+    await fs.rm(tempOut, { force: true }).catch(() => undefined);
+    throw err;
+  }
+}

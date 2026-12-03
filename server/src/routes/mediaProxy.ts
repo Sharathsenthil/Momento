@@ -12,6 +12,7 @@ import { GoogleAccount } from '../models/GoogleAccount.js';
 import { MediaFile } from '../models/MediaFile.js';
 import { getDriveClientForAccount, withRetry } from '../services/driveClient.js';
 import { convertImageToWebpFile, runWithMediaSlot } from '../services/mediaConcurrency.js';
+import { transcodeVideoForBrowser } from '../services/metadataExtractor.js';
 import { canUserAccessMedia } from '../services/spaceAccess.js';
 
 const router = Router();
@@ -271,11 +272,18 @@ router.get('/:id/content', async (req, res, next) => {
     }
 
     const isViewMode = req.query.mode === 'view' && req.query.download !== '1';
+    const isCompatVideo = req.query.mode === 'compat' && req.query.download !== '1';
     const previewPath = path.resolve(
       env.THUMBNAIL_CACHE_DIR,
       String(media.userId),
       'previews',
       `${String(media._id)}.webp`,
+    );
+    const compatVideoPath = path.resolve(
+      env.THUMBNAIL_CACHE_DIR,
+      String(media.userId),
+      'videos',
+      `${String(media._id)}.mp4`,
     );
 
     if (isViewMode && media.mediaType === 'image') {
@@ -287,6 +295,18 @@ router.get('/:id/content', async (req, res, next) => {
         return;
       } catch {
         // Cache miss: generate cached 1600px view-resolution WebP below
+      }
+    }
+
+    if (isCompatVideo && media.mediaType === 'video') {
+      try {
+        await fsp.access(compatVideoPath);
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
+        res.sendFile(compatVideoPath);
+        return;
+      } catch {
+        // Cache miss: transcode to H.264/AAC MP4 below
       }
     }
 
@@ -359,6 +379,36 @@ router.get('/:id/content', async (req, res, next) => {
         return;
       }
       // If sharp conversion failed (e.g. RAW format), fall through to streaming proxy below
+    }
+
+    if (isCompatVideo && media.mediaType === 'video') {
+      const wrote = await runDeduplicatedCacheTask(`video-compat:${String(media._id)}`, async () => {
+        if (res.destroyed || req.destroyed) return false;
+        return runWithMediaSlot(async () => {
+          const tempSrc = path.resolve(
+            env.TEMP_MEDIA_DIR,
+            String(media.userId),
+            `video-${String(media._id)}-${Date.now()}.tmp`,
+          );
+          try {
+            await streamDriveFileToTemp(drive, media.driveFileId, tempSrc);
+            await transcodeVideoForBrowser(tempSrc, compatVideoPath);
+            return true;
+          } catch {
+            return false;
+          } finally {
+            await fsp.rm(tempSrc, { force: true }).catch(() => undefined);
+          }
+        });
+      });
+
+      if (wrote) {
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Cache-Control', 'private, max-age=604800');
+        res.sendFile(compatVideoPath);
+        return;
+      }
+      // Fall through to direct stream proxy if transcode failed
     }
 
     const driveRes = await withRetry(() =>

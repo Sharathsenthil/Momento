@@ -27,12 +27,17 @@ export function ViewerCarouselSlide({
 }) {
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [useCompatVideo, setUseCompatVideo] = useState(false);
+  const [compatVideoReady, setCompatVideoReady] = useState(false);
+  const [compatVideoFailed, setCompatVideoFailed] = useState(false);
 
   const thumbUrl = `/api/media/${item.id}/thumbnail`;
   const contentUrl =
     item.mediaType === 'image' && !showOriginalRes
       ? `/api/media/${item.id}/content?mode=view`
-      : `/api/media/${item.id}/content`;
+      : item.mediaType === 'video' && useCompatVideo
+        ? `/api/media/${item.id}/content?mode=compat`
+        : `/api/media/${item.id}/content`;
   const isHighResLoaded = loadedUrl === contentUrl;
   const isHighResFailed = failedUrl === contentUrl;
 
@@ -40,18 +45,70 @@ export function ViewerCarouselSlide({
     setFailedUrl(null);
   }, [contentUrl]);
 
+  useEffect(() => {
+    setUseCompatVideo(false);
+    setCompatVideoReady(false);
+    setCompatVideoFailed(false);
+  }, [item.id]);
+
   if (item.mediaType === 'video') {
     return (
       <div className="relative flex items-center justify-center h-full w-full shrink-0">
         {isCurrent ? (
-          <video
-            key={item.id}
-            src={contentUrl}
-            controls
-            autoPlay
-            playsInline
-            className="max-h-full max-w-full object-contain"
-          />
+          compatVideoFailed ? (
+            <div className="flex flex-col items-center gap-3 px-6 text-center text-white/85">
+              <img
+                src={thumbUrl}
+                alt={item.fileName}
+                className="max-h-[45vh] max-w-full rounded-xl object-contain opacity-60"
+              />
+              <p className="text-xs text-white/75 max-w-xs">
+                This video format could not be played in the browser. Use Download or Open in Google
+                Drive from the top menu.
+              </p>
+            </div>
+          ) : (
+            <>
+              <video
+                key={`${item.id}-${useCompatVideo ? 'compat' : 'direct'}`}
+                src={contentUrl}
+                poster={thumbUrl}
+                controls
+                autoPlay
+                playsInline
+                onLoadedData={(e) => {
+                  const el = e.currentTarget;
+                  if (!useCompatVideo && el.videoWidth === 0 && el.videoHeight === 0) {
+                    setUseCompatVideo(true);
+                  } else if (useCompatVideo) {
+                    setCompatVideoReady(true);
+                  }
+                }}
+                onCanPlay={(e) => {
+                  const el = e.currentTarget;
+                  if (!useCompatVideo && el.videoWidth === 0 && el.videoHeight === 0) {
+                    setUseCompatVideo(true);
+                  } else if (useCompatVideo) {
+                    setCompatVideoReady(true);
+                  }
+                }}
+                onError={() => {
+                  if (!useCompatVideo) {
+                    setUseCompatVideo(true);
+                  } else {
+                    setCompatVideoFailed(true);
+                  }
+                }}
+                className="max-h-full max-w-full object-contain"
+              />
+              {useCompatVideo && !compatVideoReady && (
+                <div className="pointer-events-none absolute bottom-24 right-4 flex items-center gap-1.5 rounded-full bg-black/70 backdrop-blur-md px-3 py-1.5 text-xs text-white/90">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>Converting video for browser playback...</span>
+                </div>
+              )}
+            </>
+          )
         ) : (
           <img
             src={thumbUrl}

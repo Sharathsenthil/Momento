@@ -223,6 +223,10 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
               path.resolve(env.THUMBNAIL_CACHE_DIR, req.user!.id, 'previews', `${String(mid)}.webp`),
               { force: true },
             ).catch(() => undefined),
+            fs.rm(
+              path.resolve(env.THUMBNAIL_CACHE_DIR, req.user!.id, 'videos', `${String(mid)}.mp4`),
+              { force: true },
+            ).catch(() => undefined),
           ]),
         );
       }
