@@ -1,0 +1,374 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CheckCircle2,
+  Cloud,
+  Edit3,
+  Film,
+  FolderPlus,
+  Image as ImageIcon,
+  Loader2,
+  PlayCircle,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import { DriveFolderPickerModal } from '@/components/folders/DriveFolderPickerModal';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { apiFetch } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import type { GoogleAccountSummary, LinkedFolder } from '@/types';
+
+interface SyncStatusResponse {
+  isSyncing: boolean;
+  activeJobs: {
+    id: string;
+    type: string;
+    status: string;
+    totalDiscovered: number;
+    processedCount: number;
+    failedCount: number;
+  }[];
+  recentJobs: {
+    id: string;
+    type: string;
+    status: string;
+    totalDiscovered: number;
+    processedCount: number;
+    failedCount: number;
+    createdAt: string;
+    completedAt?: string;
+  }[];
+}
+
+export function FoldersPage() {
+  const queryClient = useQueryClient();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState('');
+
+  const accountsQuery = useQuery({
+    queryKey: ['google-accounts'],
+    queryFn: () => apiFetch<{ accounts: GoogleAccountSummary[] }>('/api/google-accounts'),
+  });
+
+  const foldersQuery = useQuery({
+    queryKey: ['folders'],
+    queryFn: () => apiFetch<{ folders: LinkedFolder[] }>('/api/folders'),
+  });
+
+  const syncStatusQuery = useQuery({
+    queryKey: ['sync-status'],
+    queryFn: () => apiFetch<SyncStatusResponse>('/api/sync/status'),
+    refetchInterval: (query) => (query.state.data?.isSyncing ? 2000 : 15_000),
+  });
+
+  const isSyncing = syncStatusQuery.data?.isSyncing ?? false;
+  const wasSyncingRef = useRef(false);
+
+  useEffect(() => {
+    if (isSyncing) {
+      wasSyncingRef.current = true;
+      queryClient.invalidateQueries({ queryKey: ['folders'] });
+    } else if (wasSyncingRef.current) {
+      wasSyncingRef.current = false;
+      queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
+      queryClient.invalidateQueries({ queryKey: ['media-facets'] });
+    }
+  }, [isSyncing, queryClient]);
+
+  const triggerSyncMutation = useMutation({
+    mutationFn: (payload: { folderId?: string; fullRescan?: boolean }) =>
+      apiFetch('/api/sync/trigger', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sync-status'] });
+      queryClient.invalidateQueries({ queryKey: ['folders'] });
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: { displayLabel?: string; syncEnabled?: boolean };
+    }) =>
+      apiFetch(`/api/folders/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['folders'] });
+      setEditingId(null);
+    },
+  });
+
+  const unlinkMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/folders/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
+    },
+  });
+
+  const accounts = accountsQuery.data?.accounts ?? [];
+  const folders = foldersQuery.data?.folders ?? [];
+  const syncStatus = syncStatusQuery.data;
+
+  return (
+    <div className="max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Linked Drive Folders</h1>
+          <p className="text-sm text-muted-foreground">
+            Link folders from any connected Google account. Unlinking removes metadata from
+            DriveLens without touching Google Drive.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {folders.length > 0 && (
+            <Button
+              variant="outline"
+              disabled={triggerSyncMutation.isPending || syncStatus?.isSyncing}
+              onClick={() => triggerSyncMutation.mutate({})}
+            >
+              <RefreshCw className={cn('h-4 w-4', syncStatus?.isSyncing && 'animate-spin')} />
+              {syncStatus?.isSyncing ? 'Syncing...' : 'Sync All Folders'}
+            </Button>
+          )}
+          {accounts.length > 0 ? (
+            <Button onClick={() => setPickerOpen(true)}>
+              <FolderPlus className="h-4 w-4" />
+              Link Drive Folder
+            </Button>
+          ) : (
+            <Button asChild>
+              <Link to="/accounts">
+                <Cloud className="h-4 w-4" />
+                Connect Google Account First
+              </Link>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {syncStatus?.isSyncing && (
+        <Card className="border-primary/40 bg-primary/5">
+          <CardContent className="p-4 space-y-2">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              Background synchronization in progress
+            </div>
+            {syncStatus.activeJobs.map((job) => (
+              <div key={job.id} className="text-xs text-muted-foreground flex justify-between">
+                <span className="capitalize">
+                  {job.type} sync ({job.status})
+                </span>
+                <span>
+                  Processed {job.processedCount} / {job.totalDiscovered}
+                  {job.failedCount > 0 && ` · ${job.failedCount} failed`}
+                </span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {foldersQuery.isLoading ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground py-8">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading linked folders...
+        </div>
+      ) : folders.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-3">
+            <FolderPlus className="h-10 w-10 mx-auto text-muted-foreground" />
+            <div className="text-base font-medium">No Google Drive folders linked</div>
+            <p className="text-sm text-muted-foreground max-w-md mx-auto">
+              Select folders like Personal Photos, Travel Photos, or Backups from your connected
+              Google accounts.
+            </p>
+            {accounts.length > 0 && (
+              <Button onClick={() => setPickerOpen(true)}>
+                <FolderPlus className="h-4 w-4" />
+                Browse Google Drive Folders
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-3">
+          {folders.map((folder) => (
+            <Card key={folder.id}>
+              <CardContent className="p-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0 flex-1">
+                  {editingId === folder.id ? (
+                    <div className="flex items-center gap-2 max-w-sm">
+                      <Input
+                        value={editLabel}
+                        onChange={(e) => setEditLabel(e.target.value)}
+                        className="h-8"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          updateMutation.mutate({
+                            id: folder.id,
+                            data: { displayLabel: editLabel },
+                          })
+                        }
+                      >
+                        Save
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to={`/folders/${folder.id}`}
+                        className="font-medium truncate hover:underline"
+                      >
+                        {folder.displayLabel}
+                      </Link>
+                      {folder.displayLabel !== folder.driveFolderName && (
+                        <span className="text-xs text-muted-foreground">
+                          ({folder.driveFolderName})
+                        </span>
+                      )}
+                      <Badge
+                        variant={
+                          folder.syncStatus === 'completed'
+                            ? 'success'
+                            : folder.syncStatus === 'error'
+                              ? 'destructive'
+                              : 'secondary'
+                        }
+                      >
+                        {folder.syncStatus}
+                      </Badge>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>{folder.googleAccountEmail || 'Google Account'}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <ImageIcon className="h-3.5 w-3.5" /> {folder.imageCount} photos
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Film className="h-3.5 w-3.5" /> {folder.videoCount} videos
+                    </span>
+                    {folder.lastSyncedAt && (
+                      <span className="inline-flex items-center gap-1">
+                        <RefreshCw className="h-3 w-3" /> Last synced{' '}
+                        {new Date(folder.lastSyncedAt).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                  {folder.lastError && (
+                    <div className="text-xs text-destructive">{folder.lastError}</div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={triggerSyncMutation.isPending}
+                    onClick={() => triggerSyncMutation.mutate({ folderId: folder.id })}
+                  >
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    Sync
+                  </Button>
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-1">
+                    <span className="hidden sm:inline">Auto</span>
+                    <Switch
+                      checked={folder.syncEnabled}
+                      onCheckedChange={(checked) =>
+                        updateMutation.mutate({
+                          id: folder.id,
+                          data: { syncEnabled: checked },
+                        })
+                      }
+                    />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title="Rename display label"
+                    onClick={() => {
+                      setEditingId(folder.id);
+                      setEditLabel(folder.displayLabel);
+                    }}
+                  >
+                    <Edit3 className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-destructive hover:text-destructive"
+                    title="Unlink folder"
+                    onClick={() => unlinkMutation.mutate(folder.id)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {(syncStatus?.recentJobs ?? []).length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Recent Sync History</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {syncStatus!.recentJobs.slice(0, 8).map((job) => (
+              <div
+                key={job.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2"
+              >
+                <div className="flex items-center gap-2">
+                  <CheckCircle2
+                    className={cn(
+                      'h-3.5 w-3.5',
+                      job.status === 'completed'
+                        ? 'text-emerald-500'
+                        : job.status === 'failed'
+                          ? 'text-destructive'
+                          : 'text-amber-500',
+                    )}
+                  />
+                  <span className="font-medium capitalize">{job.type}</span>
+                  <Badge variant="outline">{job.status}</Badge>
+                </div>
+                <div className="text-muted-foreground">
+                  {job.processedCount}/{job.totalDiscovered} processed
+                  {job.failedCount > 0 ? ` · ${job.failedCount} failed` : ''} ·{' '}
+                  {new Date(job.createdAt).toLocaleString()}
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <DriveFolderPickerModal open={pickerOpen} onOpenChange={setPickerOpen} accounts={accounts} />
+    </div>
+  );
+}

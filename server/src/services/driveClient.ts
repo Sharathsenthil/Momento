@@ -1,0 +1,164 @@
+import { google, type drive_v3 } from 'googleapis';
+import { GoogleAccount, type IGoogleAccount } from '../models/GoogleAccount.js';
+import { AppError } from '../middleware/security.js';
+import { decryptToken, encryptToken } from '../utils/crypto.js';
+import { createDriveOAuthClient } from './googleOAuth.js';
+
+export async function withRetry<T>(fn: () => Promise<T>, maxRetries = 4): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      const status = (err as { code?: number; response?: { status?: number } })?.response?.status ??
+        (err as { code?: number })?.code;
+      const isRetryable = status === 429 || status === 500 || status === 502 || status === 503;
+      if (!isRetryable || attempt >= maxRetries) {
+        throw err;
+      }
+      const backoffMs = Math.min(16_000, 500 * 2 ** attempt) + Math.floor(Math.random() * 250);
+      attempt++;
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
+    }
+  }
+}
+
+export async function getDriveClientForAccount(
+  account: IGoogleAccount,
+): Promise<{ drive: drive_v3.Drive; oauth2Client: ReturnType<typeof createDriveOAuthClient> }> {
+  if (account.status === 'revoked') {
+    throw new AppError(403, 'ACCOUNT_REVOKED', 'Google account connection was revoked. Reauthorize to continue.');
+  }
+
+  const refreshToken = decryptToken(account.encryptedRefreshToken);
+  const accessToken = account.encryptedAccessToken
+    ? decryptToken(account.encryptedAccessToken)
+    : undefined;
+
+  const oauth2Client = createDriveOAuthClient();
+  oauth2Client.setCredentials({
+    refresh_token: refreshToken,
+    access_token: accessToken,
+    expiry_date: account.tokenExpiry?.getTime(),
+  });
+
+  oauth2Client.on('tokens', async (tokens) => {
+    try {
+      const update: Partial<IGoogleAccount> = { status: 'active' };
+      if (tokens.access_token) {
+        update.encryptedAccessToken = encryptToken(tokens.access_token);
+      }
+      if (tokens.refresh_token) {
+        update.encryptedRefreshToken = encryptToken(tokens.refresh_token);
+      }
+      if (tokens.expiry_date) {
+        update.tokenExpiry = new Date(tokens.expiry_date);
+      }
+      await GoogleAccount.updateOne({ _id: account._id }, { $set: update });
+    } catch (err) {
+      console.error('[driveClient] Failed to persist refreshed tokens:', err);
+    }
+  });
+
+  // Proactively verify/refresh if expired or missing access token
+  const needsRefresh =
+    !accessToken || !account.tokenExpiry || account.tokenExpiry.getTime() < Date.now() + 60_000;
+
+  if (needsRefresh) {
+    try {
+      const res = await oauth2Client.getAccessToken();
+      if (res.token) {
+        account.encryptedAccessToken = encryptToken(res.token);
+        account.status = 'active';
+        await account.save();
+      }
+    } catch (err) {
+      account.status = 'expired';
+      await account.save();
+      throw new AppError(
+        401,
+        'GOOGLE_TOKEN_EXPIRED',
+        `Google authorization expired for ${account.email}. Please reauthorize.`,
+      );
+    }
+  }
+
+  const drive = google.drive({ version: 'v3', auth: oauth2Client });
+  return { drive, oauth2Client };
+}
+
+export interface DriveFolderEntry {
+  id: string;
+  name: string;
+  parentIds: string[];
+  modifiedTime?: string;
+}
+
+export async function listDriveFolders(params: {
+  account: IGoogleAccount;
+  parentId?: string;
+  pageToken?: string;
+  search?: string;
+}): Promise<{
+  folders: DriveFolderEntry[];
+  nextPageToken?: string;
+  currentFolder?: { id: string; name: string; parents: string[] };
+}> {
+  const { drive } = await getDriveClientForAccount(params.account);
+  const parentId = params.parentId || 'root';
+
+  let currentFolder: { id: string; name: string; parents: string[] } | undefined;
+  if (parentId !== 'root') {
+    const meta = await withRetry(() =>
+      drive.files.get({
+        fileId: parentId,
+        fields: 'id,name,parents',
+        supportsAllDrives: true,
+      }),
+    );
+    currentFolder = {
+      id: meta.data.id || parentId,
+      name: meta.data.name || 'Folder',
+      parents: meta.data.parents || ['root'],
+    };
+  } else {
+    currentFolder = { id: 'root', name: 'My Drive', parents: [] };
+  }
+
+  const queryParts = [
+    "mimeType = 'application/vnd.google-apps.folder'",
+    'trashed = false',
+  ];
+
+  if (params.search && params.search.trim()) {
+    const escaped = params.search.trim().replace(/'/g, "\\'");
+    queryParts.push(`name contains '${escaped}'`);
+  } else {
+    queryParts.push(`'${parentId.replace(/'/g, "\\'")}' in parents`);
+  }
+
+  const listRes = await withRetry(() =>
+    drive.files.list({
+      q: queryParts.join(' and '),
+      pageSize: 100,
+      pageToken: params.pageToken,
+      orderBy: 'folder,name',
+      fields: 'nextPageToken,files(id,name,parents,modifiedTime)',
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    }),
+  );
+
+  const folders: DriveFolderEntry[] = (listRes.data.files || []).map((f) => ({
+    id: f.id || '',
+    name: f.name || 'Untitled folder',
+    parentIds: f.parents || [],
+    modifiedTime: f.modifiedTime || undefined,
+  }));
+
+  return {
+    folders,
+    nextPageToken: listRes.data.nextPageToken || undefined,
+    currentFolder,
+  };
+}

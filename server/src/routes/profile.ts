@@ -1,0 +1,167 @@
+import fs from 'fs/promises';
+import path from 'path';
+import mongoose from 'mongoose';
+import { Router } from 'express';
+import { z } from 'zod';
+import { env } from '../config/env.js';
+import { clearAuthCookies, requireAuth } from '../middleware/auth.js';
+import { AppError } from '../middleware/security.js';
+import { AuditLog } from '../models/AuditLog.js';
+import { GoogleAccount } from '../models/GoogleAccount.js';
+import { User } from '../models/User.js';
+import { recordAuditLog } from '../utils/audit.js';
+
+const router = Router();
+
+const updateProfileSchema = z.object({
+  displayName: z.string().trim().min(2).max(80).optional(),
+  avatarUrl: z
+    .string()
+    .trim()
+    .max(2048)
+    .refine(
+      (val) =>
+        val === '' ||
+        val.startsWith('https://') ||
+        val.startsWith('http://') ||
+        val.startsWith('data:image/'),
+      'Avatar must be an http(s) URL or data:image URI',
+    )
+    .optional(),
+  preferences: z
+    .object({
+      theme: z.enum(['light', 'dark', 'system']).optional(),
+      sortOrder: z.enum(['desc', 'asc']).optional(),
+    })
+    .optional(),
+  syncSettings: z
+    .object({
+      autoSyncEnabled: z.boolean().optional(),
+      syncIntervalMinutes: z.number().int().min(5).max(1440).optional(),
+    })
+    .optional(),
+});
+
+router.use(requireAuth);
+
+router.get('/', async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user!.id);
+    if (!user) {
+      throw new AppError(404, 'NOT_FOUND', 'Profile not found');
+    }
+
+    const connectedAccountsCount = await GoogleAccount.countDocuments({ userId: user._id });
+    let linkedFoldersCount = 0;
+    let indexedMediaCount = 0;
+
+    if (mongoose.connection.models.LinkedFolder) {
+      linkedFoldersCount = await mongoose.connection.models.LinkedFolder.countDocuments({
+        userId: user._id,
+      });
+    }
+    if (mongoose.connection.models.MediaFile) {
+      indexedMediaCount = await mongoose.connection.models.MediaFile.countDocuments({
+        userId: user._id,
+        isTrashedInDrive: { $ne: true },
+      });
+    }
+
+    res.json({
+      user: user.toSafeProfile(),
+      stats: {
+        connectedAccountsCount,
+        linkedFoldersCount,
+        indexedMediaCount,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/', async (req, res, next) => {
+  try {
+    const data = updateProfileSchema.parse(req.body);
+    const user = await User.findById(req.user!.id);
+    if (!user) {
+      throw new AppError(404, 'NOT_FOUND', 'Profile not found');
+    }
+
+    if (data.displayName !== undefined) {
+      user.displayName = data.displayName;
+    }
+    if (data.avatarUrl !== undefined) {
+      user.avatarUrl = data.avatarUrl || undefined;
+    }
+    if (data.preferences) {
+      if (data.preferences.theme) user.preferences.theme = data.preferences.theme;
+      if (data.preferences.sortOrder) user.preferences.sortOrder = data.preferences.sortOrder;
+    }
+    if (data.syncSettings) {
+      if (data.syncSettings.autoSyncEnabled !== undefined) {
+        user.syncSettings.autoSyncEnabled = data.syncSettings.autoSyncEnabled;
+      }
+      if (data.syncSettings.syncIntervalMinutes !== undefined) {
+        user.syncSettings.syncIntervalMinutes = data.syncSettings.syncIntervalMinutes;
+      }
+    }
+
+    await user.save();
+    await recordAuditLog({ userId: String(user._id), action: 'PROFILE_UPDATED', req });
+
+    res.json({ user: user.toSafeProfile() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/audit-logs', async (req, res, next) => {
+  try {
+    const logs = await AuditLog.find({ userId: req.user!.id })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({ logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/', async (req, res, next) => {
+  try {
+    const userId = new mongoose.Types.ObjectId(req.user!.id);
+
+    // Delete all application metadata owned by this user; never delete Drive originals.
+    const modelNames = [
+      'AlbumItem',
+      'Album',
+      'Favorite',
+      'MediaFile',
+      'LinkedFolder',
+      'SyncJob',
+      'GoogleAccount',
+      'AuditLog',
+    ];
+
+    for (const modelName of modelNames) {
+      const model = mongoose.connection.models[modelName];
+      if (model) {
+        await model.deleteMany({ userId });
+      }
+    }
+
+    await User.deleteOne({ _id: userId });
+
+    // Remove user's local cached thumbnails
+    const userThumbDir = path.resolve(env.THUMBNAIL_CACHE_DIR, String(userId));
+    await fs.rm(userThumbDir, { recursive: true, force: true });
+
+    clearAuthCookies(res);
+    res.json({ ok: true, message: 'Account and application metadata deleted.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

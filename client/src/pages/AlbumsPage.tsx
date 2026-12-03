@@ -1,0 +1,182 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FolderOpen, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { apiFetch } from '@/lib/api';
+
+interface AlbumCard {
+  id: string;
+  title: string;
+  description?: string;
+  coverMediaId?: string;
+  itemCount: number;
+  updatedAt: string;
+}
+
+export function AlbumsPage() {
+  const queryClient = useQueryClient();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+
+  const albumsQuery = useQuery({
+    queryKey: ['albums'],
+    queryFn: () => apiFetch<{ albums: AlbumCard[] }>('/api/albums'),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      apiFetch('/api/albums', {
+        method: 'POST',
+        body: JSON.stringify({ title, description }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
+      setTitle('');
+      setDescription('');
+      setCreateOpen(false);
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/albums/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
+    },
+  });
+
+  const albums = albumsQuery.data?.albums ?? [];
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    createMutation.mutate();
+  };
+
+  return (
+    <div className="max-w-6xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Albums</h1>
+          <p className="text-sm text-muted-foreground">
+            Virtual albums referencing your Google Drive photos without duplicating original files.
+          </p>
+        </div>
+        <Button onClick={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" />
+          New Album
+        </Button>
+      </div>
+
+      {albumsQuery.isLoading ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground py-8">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading albums...
+        </div>
+      ) : albums.length === 0 ? (
+        <Card>
+          <CardContent className="py-14 text-center space-y-3">
+            <FolderOpen className="h-10 w-10 mx-auto text-muted-foreground" />
+            <div className="text-base font-medium">No albums yet</div>
+            <p className="text-sm text-muted-foreground max-w-md mx-auto">
+              Organize memories into virtual albums like Family, Trips, College, or Birthdays.
+            </p>
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Create Your First Album
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {albums.map((album) => (
+            <Card key={album.id} className="overflow-hidden group">
+              <Link to={`/albums/${album.id}`} className="block">
+                <div className="aspect-[4/3] bg-muted relative overflow-hidden">
+                  {album.coverMediaId ? (
+                    <img
+                      src={`/api/media/${album.coverMediaId}/thumbnail`}
+                      alt={album.title}
+                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="h-full w-full flex items-center justify-center text-muted-foreground">
+                      <FolderOpen className="h-10 w-10" />
+                    </div>
+                  )}
+                </div>
+              </Link>
+              <CardContent className="p-3.5 flex items-start justify-between gap-2">
+                <Link to={`/albums/${album.id}`} className="min-w-0 flex-1">
+                  <div className="font-medium truncate">{album.title}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {album.itemCount} {album.itemCount === 1 ? 'item' : 'items'}
+                  </div>
+                </Link>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0"
+                  onClick={() => deleteMutation.mutate(album.id)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Virtual Album</DialogTitle>
+            <DialogDescription>
+              Create an album to group existing Drive photos and videos.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Album Title</label>
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Trips 2025"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                Description (optional)
+              </label>
+              <Input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Memories from Bangalore & Coorg"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {createMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Create Album
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

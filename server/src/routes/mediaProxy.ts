@@ -1,0 +1,138 @@
+import fs from 'fs';
+import fsp from 'fs/promises';
+import path from 'path';
+import { Router } from 'express';
+import { env } from '../config/env.js';
+import { requireAuth } from '../middleware/auth.js';
+import { AppError } from '../middleware/security.js';
+import { GoogleAccount } from '../models/GoogleAccount.js';
+import { MediaFile } from '../models/MediaFile.js';
+import { getDriveClientForAccount, withRetry } from '../services/driveClient.js';
+
+const router = Router();
+
+router.use(requireAuth);
+
+router.get('/:id/thumbnail', async (req, res, next) => {
+  try {
+    const media = await MediaFile.findOne({
+      _id: req.params.id,
+      userId: req.user!.id,
+    });
+
+    if (!media) {
+      throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
+    }
+
+    const thumbPath = media.thumbnailPath
+      ? path.resolve(media.thumbnailPath)
+      : path.resolve(env.THUMBNAIL_CACHE_DIR, req.user!.id, `${String(media._id)}.webp`);
+
+    try {
+      await fsp.access(thumbPath);
+      res.setHeader('Content-Type', 'image/webp');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      fs.createReadStream(thumbPath).pipe(res);
+      return;
+    } catch {
+      // Cache miss: try Drive thumbnailLink proxy if available
+    }
+
+    const account = await GoogleAccount.findOne({
+      _id: media.googleAccountId,
+      userId: req.user!.id,
+    });
+    if (!account) {
+      throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
+    }
+
+    const { drive, oauth2Client } = await getDriveClientForAccount(account);
+
+    if (media.driveThumbnailLink) {
+      const tokenRes = await oauth2Client.getAccessToken();
+      const driveThumbRes = await fetch(media.driveThumbnailLink, {
+        headers: tokenRes.token ? { Authorization: `Bearer ${tokenRes.token}` } : {},
+      });
+      if (driveThumbRes.ok) {
+        const buf = Buffer.from(await driveThumbRes.arrayBuffer());
+        res.setHeader('Content-Type', driveThumbRes.headers.get('content-type') || 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.send(buf);
+        return;
+      }
+    }
+
+    // Last resort for images: stream from Drive
+    if (media.mediaType === 'image') {
+      const driveStream = await withRetry(() =>
+        drive.files.get(
+          { fileId: media.driveFileId, alt: 'media', supportsAllDrives: true },
+          { responseType: 'stream' },
+        ),
+      );
+      res.setHeader('Content-Type', media.mimeType || 'image/jpeg');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      (driveStream.data as NodeJS.ReadableStream).pipe(res);
+      return;
+    }
+
+    res.status(404).json({ error: { code: 'THUMBNAIL_UNAVAILABLE', message: 'Thumbnail unavailable' } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/:id/content', async (req, res, next) => {
+  try {
+    const media = await MediaFile.findOne({
+      _id: req.params.id,
+      userId: req.user!.id,
+    });
+    if (!media) {
+      throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
+    }
+
+    const account = await GoogleAccount.findOne({
+      _id: media.googleAccountId,
+      userId: req.user!.id,
+    });
+    if (!account) {
+      throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
+    }
+
+    const { drive } = await getDriveClientForAccount(account);
+    const rangeHeader = req.get('range');
+    const isDownload = req.query.download === '1';
+
+    const driveRes = await withRetry(() =>
+      drive.files.get(
+        { fileId: media.driveFileId, alt: 'media', supportsAllDrives: true },
+        {
+          responseType: 'stream',
+          headers: rangeHeader ? { Range: rangeHeader } : undefined,
+        },
+      ),
+    );
+
+    res.status(rangeHeader ? 206 : 200);
+    res.setHeader('Content-Type', media.mimeType || 'application/octet-stream');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+
+    const contentLength = driveRes.headers['content-length'];
+    const contentRange = driveRes.headers['content-range'];
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+
+    if (isDownload) {
+      const safeName = media.fileName.replace(/["\r\n]/g, '_');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    }
+
+    (driveRes.data as NodeJS.ReadableStream).pipe(res);
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

@@ -1,0 +1,550 @@
+import fs from 'fs';
+import fsp from 'fs/promises';
+import path from 'path';
+import { pipeline } from 'stream/promises';
+import mongoose from 'mongoose';
+import type { drive_v3 } from 'googleapis';
+import { env } from '../config/env.js';
+import { GoogleAccount, type IGoogleAccount } from '../models/GoogleAccount.js';
+import { LinkedFolder, type ILinkedFolder } from '../models/LinkedFolder.js';
+import { MediaFile } from '../models/MediaFile.js';
+import { SyncJob, type ISyncJob } from '../models/SyncJob.js';
+import { User } from '../models/User.js';
+import { getDriveClientForAccount, withRetry } from '../services/driveClient.js';
+import { classifyDriveMedia } from '../services/mediaTypes.js';
+import {
+  extractImageMetadataAndThumb,
+  extractVideoMetadataAndThumb,
+} from '../services/metadataExtractor.js';
+
+const activeUserSyncs = new Set<string>();
+let schedulerTimer: NodeJS.Timeout | null = null;
+
+async function downloadDriveFileToTemp(
+  drive: drive_v3.Drive,
+  fileId: string,
+  destPath: string,
+): Promise<void> {
+  await fsp.mkdir(path.dirname(destPath), { recursive: true });
+  const response = await withRetry(() =>
+    drive.files.get(
+      { fileId, alt: 'media', supportsAllDrives: true },
+      { responseType: 'stream' },
+    ),
+  );
+  await pipeline(response.data as NodeJS.ReadableStream, fs.createWriteStream(destPath));
+}
+
+async function processDriveFile(params: {
+  drive: drive_v3.Drive;
+  userId: mongoose.Types.ObjectId;
+  googleAccountId: mongoose.Types.ObjectId;
+  folderId: mongoose.Types.ObjectId;
+  file: drive_v3.Schema$File;
+}): Promise<'processed' | 'skipped' | 'unsupported'> {
+  const { drive, userId, googleAccountId, folderId, file } = params;
+  if (!file.id || !file.name) return 'unsupported';
+
+  const classified = classifyDriveMedia(file.mimeType, file.name);
+  if (!classified) return 'unsupported';
+
+  const driveCreatedTime = file.createdTime ? new Date(file.createdTime) : undefined;
+  const driveModifiedTime = file.modifiedTime ? new Date(file.modifiedTime) : undefined;
+
+  const existing = await MediaFile.findOne({
+    userId,
+    googleAccountId,
+    driveFileId: file.id,
+  });
+
+  // Skip re-downloading if file content has not changed
+  const isUnchanged =
+    existing &&
+    ((file.md5Checksum && existing.driveMd5Checksum === file.md5Checksum) ||
+      (driveModifiedTime &&
+        existing.driveModifiedTime &&
+        existing.driveModifiedTime.getTime() === driveModifiedTime.getTime()));
+
+  if (isUnchanged && existing) {
+    await MediaFile.updateOne(
+      { _id: existing._id },
+      {
+        $set: {
+          fileName: file.name,
+          mimeType: file.mimeType || existing.mimeType,
+          driveParentIds: file.parents || [],
+          driveWebViewLink: file.webViewLink || existing.driveWebViewLink,
+          driveThumbnailLink: file.thumbnailLink || existing.driveThumbnailLink,
+          isTrashedInDrive: Boolean(file.trashed),
+        },
+        $addToSet: { folderIds: folderId },
+      },
+    );
+    return 'skipped';
+  }
+
+  const mediaDocId = existing?._id ?? new mongoose.Types.ObjectId();
+  const safeExt = classified.extension.replace(/[^a-z0-9]/gi, '') || 'bin';
+  const tempFilePath = path.resolve(env.TEMP_MEDIA_DIR, String(userId), `${String(mediaDocId)}.${safeExt}`);
+  const thumbPath = path.resolve(env.THUMBNAIL_CACHE_DIR, String(userId), `${String(mediaDocId)}.webp`);
+
+  try {
+    await downloadDriveFileToTemp(drive, file.id, tempFilePath);
+
+    const extracted =
+      classified.mediaType === 'image'
+        ? await extractImageMetadataAndThumb({
+            sourcePath: tempFilePath,
+            thumbnailOutputPath: thumbPath,
+            driveCreatedTime,
+            driveModifiedTime,
+          })
+        : await extractVideoMetadataAndThumb({
+            sourcePath: tempFilePath,
+            thumbnailOutputPath: thumbPath,
+            driveCreatedTime,
+            driveModifiedTime,
+          });
+
+    await MediaFile.findOneAndUpdate(
+      { userId, googleAccountId, driveFileId: file.id },
+      {
+        $set: {
+          fileName: file.name,
+          mimeType: file.mimeType || 'application/octet-stream',
+          mediaType: classified.mediaType,
+          fileExtension: classified.extension,
+          fileSize: Number(file.size || 0),
+          driveMd5Checksum: file.md5Checksum || undefined,
+          driveCreatedTime,
+          driveModifiedTime,
+          driveWebViewLink: file.webViewLink || undefined,
+          driveThumbnailLink: file.thumbnailLink || undefined,
+          captureDate: extracted.captureDate,
+          captureTimeZoneOffset: extracted.captureTimeZoneOffset,
+          captureDateSource: extracted.captureDateSource,
+          isDateEstimated: extracted.isDateEstimated,
+          width: extracted.width,
+          height: extracted.height,
+          orientation: extracted.orientation,
+          durationSeconds: extracted.durationSeconds,
+          camera: extracted.camera,
+          gps: extracted.gps,
+          driveParentIds: file.parents || [],
+          thumbnailPath: extracted.thumbnailGenerated ? thumbPath : undefined,
+          isTrashedInDrive: Boolean(file.trashed),
+          ...(existing ? {} : { _id: mediaDocId, indexedAt: new Date() }),
+        },
+        $addToSet: { folderIds: folderId },
+      },
+      { upsert: true, new: true },
+    );
+
+    return 'processed';
+  } finally {
+    await fsp.rm(tempFilePath, { force: true }).catch(() => undefined);
+  }
+}
+
+async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  let index = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (index < items.length) {
+      const current = items[index++];
+      await worker(current);
+    }
+  });
+  await Promise.all(runners);
+}
+
+async function refreshFolderCounts(folderId: mongoose.Types.ObjectId): Promise<void> {
+  const [imageCount, videoCount] = await Promise.all([
+    MediaFile.countDocuments({
+      folderIds: folderId,
+      mediaType: 'image',
+      isTrashedInDrive: { $ne: true },
+    }),
+    MediaFile.countDocuments({
+      folderIds: folderId,
+      mediaType: 'video',
+      isTrashedInDrive: { $ne: true },
+    }),
+  ]);
+  await LinkedFolder.updateOne({ _id: folderId }, { $set: { imageCount, videoCount } });
+}
+
+async function runInitialFolderSync(
+  account: IGoogleAccount,
+  folder: ILinkedFolder,
+  job: ISyncJob,
+): Promise<void> {
+  const { drive } = await getDriveClientForAccount(account);
+
+  await LinkedFolder.updateOne(
+    { _id: folder._id },
+    { $set: { syncStatus: 'syncing', lastError: undefined } },
+  );
+
+  // Ensure account has a Changes API startPageToken for future incremental syncs
+  if (!account.changesStartPageToken) {
+    const startRes = await withRetry(() =>
+      drive.changes.getStartPageToken({ supportsAllDrives: true }),
+    );
+    if (startRes.data.startPageToken) {
+      account.changesStartPageToken = startRes.data.startPageToken;
+      await account.save();
+    }
+  }
+
+  const folderQueue: string[] = [folder.driveFolderId];
+  const visitedFolders = new Set<string>();
+
+  while (folderQueue.length > 0) {
+    const currentDriveFolderId = folderQueue.shift()!;
+    if (visitedFolders.has(currentDriveFolderId)) continue;
+    visitedFolders.add(currentDriveFolderId);
+
+    let pageToken: string | undefined = job.checkpointPageToken || undefined;
+    job.checkpointPageToken = undefined;
+
+    do {
+      const listRes = await withRetry(() =>
+        drive.files.list({
+          q: `'${currentDriveFolderId.replace(/'/g, "\\'")}' in parents and trashed = false`,
+          pageSize: env.SYNC_BATCH_SIZE,
+          pageToken,
+          fields:
+            'nextPageToken,files(id,name,mimeType,size,md5Checksum,createdTime,modifiedTime,parents,webViewLink,thumbnailLink,trashed)',
+          supportsAllDrives: true,
+          includeItemsFromAllDrives: true,
+        }),
+      );
+
+      const entries = listRes.data.files || [];
+      const mediaEntries: drive_v3.Schema$File[] = [];
+
+      for (const entry of entries) {
+        if (entry.mimeType === 'application/vnd.google-apps.folder' && entry.id) {
+          folderQueue.push(entry.id);
+        } else if (entry.id && entry.name && classifyDriveMedia(entry.mimeType, entry.name)) {
+          mediaEntries.push(entry);
+        }
+      }
+
+      if (mediaEntries.length > 0) {
+        job.totalDiscovered += mediaEntries.length;
+        await job.save();
+
+        await runWithConcurrency(mediaEntries, env.SYNC_CONCURRENCY, async (file) => {
+          try {
+            await processDriveFile({
+              drive,
+              userId: folder.userId,
+              googleAccountId: account._id,
+              folderId: folder._id,
+              file,
+            });
+            job.processedCount += 1;
+          } catch (err) {
+            job.failedCount += 1;
+            if (job.errorLogs.length < 50) {
+              job.errorLogs.push({
+                fileId: file.id || undefined,
+                fileName: file.name || undefined,
+                message: (err as Error).message,
+                at: new Date(),
+              });
+            }
+          }
+        });
+      }
+
+      pageToken = listRes.data.nextPageToken || undefined;
+      job.checkpointPageToken = pageToken;
+      await job.save();
+    } while (pageToken);
+  }
+
+  await refreshFolderCounts(folder._id);
+  await LinkedFolder.updateOne(
+    { _id: folder._id },
+    { $set: { syncStatus: 'completed', lastSyncedAt: new Date(), lastError: undefined } },
+  );
+}
+
+async function runIncrementalAccountSync(
+  account: IGoogleAccount,
+  linkedFolders: ILinkedFolder[],
+  job: ISyncJob,
+): Promise<void> {
+  const { drive } = await getDriveClientForAccount(account);
+  if (!account.changesStartPageToken) {
+    const startRes = await withRetry(() =>
+      drive.changes.getStartPageToken({ supportsAllDrives: true }),
+    );
+    account.changesStartPageToken = startRes.data.startPageToken || undefined;
+    await account.save();
+    return;
+  }
+
+  const folderByDriveId = new Map(linkedFolders.map((f) => [f.driveFolderId, f]));
+  let pageToken: string | undefined = account.changesStartPageToken;
+  let newStartPageToken: string | undefined;
+
+  do {
+    const changesRes = await withRetry(() =>
+      drive.changes.list({
+        pageToken: pageToken!,
+        pageSize: env.SYNC_BATCH_SIZE,
+        fields:
+          'nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,mimeType,size,md5Checksum,createdTime,modifiedTime,parents,webViewLink,thumbnailLink,trashed))',
+        supportsAllDrives: true,
+        includeItemsFromAllDrives: true,
+      }),
+    );
+
+    for (const change of changesRes.data.changes || []) {
+      if (!change.fileId) continue;
+
+      if (change.removed || change.file?.trashed) {
+        await MediaFile.updateOne(
+          { userId: account.userId, googleAccountId: account._id, driveFileId: change.fileId },
+          { $set: { isTrashedInDrive: true } },
+        );
+        continue;
+      }
+
+      const file = change.file;
+      if (!file || !file.name) continue;
+
+      const matchingParent = (file.parents || []).find((p) => folderByDriveId.has(p));
+      const existingMedia = await MediaFile.findOne({
+        userId: account.userId,
+        googleAccountId: account._id,
+        driveFileId: change.fileId,
+      });
+
+      const targetFolderId = matchingParent
+        ? folderByDriveId.get(matchingParent)!._id
+        : existingMedia?.folderIds[0];
+
+      if (!targetFolderId) continue;
+      if (!classifyDriveMedia(file.mimeType, file.name)) continue;
+
+      job.totalDiscovered += 1;
+      try {
+        await processDriveFile({
+          drive,
+          userId: account.userId,
+          googleAccountId: account._id,
+          folderId: targetFolderId,
+          file,
+        });
+        job.processedCount += 1;
+      } catch (err) {
+        job.failedCount += 1;
+        if (job.errorLogs.length < 50) {
+          job.errorLogs.push({
+            fileId: file.id || undefined,
+            fileName: file.name || undefined,
+            message: (err as Error).message,
+            at: new Date(),
+          });
+        }
+      }
+    }
+
+    pageToken = changesRes.data.nextPageToken || undefined;
+    if (changesRes.data.newStartPageToken) {
+      newStartPageToken = changesRes.data.newStartPageToken;
+    }
+    await job.save();
+  } while (pageToken);
+
+  if (newStartPageToken) {
+    account.changesStartPageToken = newStartPageToken;
+  }
+  account.lastSyncedAt = new Date();
+  await account.save();
+
+  for (const lf of linkedFolders) {
+    await refreshFolderCounts(lf._id);
+    await LinkedFolder.updateOne(
+      { _id: lf._id },
+      { $set: { syncStatus: 'completed', lastSyncedAt: new Date() } },
+    );
+  }
+}
+
+export async function enqueueUserSync(
+  userId: string,
+  options: { folderId?: string; fullRescan?: boolean } = {},
+): Promise<ISyncJob[]> {
+  const userObjId = new mongoose.Types.ObjectId(userId);
+  const folderFilter: Record<string, unknown> = { userId: userObjId, syncEnabled: true };
+  if (options.folderId && mongoose.isValidObjectId(options.folderId)) {
+    folderFilter._id = new mongoose.Types.ObjectId(options.folderId);
+    delete folderFilter.syncEnabled;
+  }
+
+  const folders = await LinkedFolder.find(folderFilter);
+  if (folders.length === 0) return [];
+
+  const createdJobs: ISyncJob[] = [];
+  const foldersByAccount = new Map<string, ILinkedFolder[]>();
+
+  for (const f of folders) {
+    const key = String(f.googleAccountId);
+    const list = foldersByAccount.get(key) || [];
+    list.push(f);
+    foldersByAccount.set(key, list);
+  }
+
+  for (const [accountId, acctFolders] of foldersByAccount.entries()) {
+    const account = await GoogleAccount.findOne({ _id: accountId, userId: userObjId });
+    if (!account || account.status !== 'active') continue;
+
+    const needsInitial = acctFolders.filter((f) => !f.lastSyncedAt || options.fullRescan);
+    const incremental = acctFolders.filter((f) => f.lastSyncedAt && !options.fullRescan);
+
+    for (const folder of needsInitial) {
+      const job = await SyncJob.create({
+        userId: userObjId,
+        googleAccountId: account._id,
+        linkedFolderId: folder._id,
+        type: options.fullRescan ? 'manual' : 'initial',
+        status: 'queued',
+      });
+      createdJobs.push(job);
+    }
+
+    if (incremental.length > 0) {
+      const job = await SyncJob.create({
+        userId: userObjId,
+        googleAccountId: account._id,
+        type: 'incremental',
+        status: 'queued',
+      });
+      createdJobs.push(job);
+    }
+  }
+
+  if (createdJobs.length > 0 && !activeUserSyncs.has(userId)) {
+    activeUserSyncs.add(userId);
+    void processQueuedJobsForUser(userId).finally(() => {
+      activeUserSyncs.delete(userId);
+    });
+  }
+
+  return createdJobs;
+}
+
+async function processQueuedJobsForUser(userId: string): Promise<void> {
+  const userObjId = new mongoose.Types.ObjectId(userId);
+
+  while (true) {
+    const job = await SyncJob.findOne({ userId: userObjId, status: 'queued' }).sort({
+      createdAt: 1,
+    });
+    if (!job) break;
+
+    job.status = 'running';
+    job.startedAt = new Date();
+    await job.save();
+
+    try {
+      const account = await GoogleAccount.findOne({
+        _id: job.googleAccountId,
+        userId: userObjId,
+      });
+      if (!account) {
+        throw new Error('Connected Google account no longer exists');
+      }
+
+      if (job.linkedFolderId) {
+        const folder = await LinkedFolder.findOne({
+          _id: job.linkedFolderId,
+          userId: userObjId,
+        });
+        if (folder) {
+          await runInitialFolderSync(account, folder, job);
+        }
+      } else {
+        const folders = await LinkedFolder.find({
+          userId: userObjId,
+          googleAccountId: account._id,
+          syncEnabled: true,
+        });
+        if (folders.length > 0) {
+          await runIncrementalAccountSync(account, folders, job);
+        }
+      }
+
+      job.status = 'completed';
+      job.completedAt = new Date();
+      await job.save();
+    } catch (err) {
+      job.status = 'failed';
+      job.completedAt = new Date();
+      job.errorLogs.push({ message: (err as Error).message, at: new Date() });
+      await job.save();
+
+      if (job.linkedFolderId) {
+        await LinkedFolder.updateOne(
+          { _id: job.linkedFolderId },
+          { $set: { syncStatus: 'error', lastError: (err as Error).message } },
+        );
+      }
+    }
+  }
+}
+
+export async function recoverInterruptedSyncJobs(): Promise<void> {
+  const interrupted = await SyncJob.find({ status: 'running' });
+  if (interrupted.length === 0) return;
+
+  await SyncJob.updateMany({ status: 'running' }, { $set: { status: 'queued' } });
+  const userIds = Array.from(new Set(interrupted.map((j) => String(j.userId))));
+  for (const uid of userIds) {
+    if (!activeUserSyncs.has(uid)) {
+      activeUserSyncs.add(uid);
+      void processQueuedJobsForUser(uid).finally(() => {
+        activeUserSyncs.delete(uid);
+      });
+    }
+  }
+}
+
+export function startBackgroundSyncScheduler(): void {
+  if (schedulerTimer) return;
+  schedulerTimer = setInterval(async () => {
+    try {
+      const users = await User.find({ 'syncSettings.autoSyncEnabled': true })
+        .select('_id syncSettings')
+        .lean();
+      for (const u of users) {
+        const intervalMs = (u.syncSettings?.syncIntervalMinutes || 60) * 60_000;
+        const lastJob = await SyncJob.findOne({ userId: u._id })
+          .sort({ createdAt: -1 })
+          .select('createdAt')
+          .lean();
+        if (!lastJob || Date.now() - new Date(lastJob.createdAt).getTime() >= intervalMs) {
+          await enqueueUserSync(String(u._id));
+        }
+      }
+    } catch (err) {
+      console.error('[syncScheduler] Error:', (err as Error).message);
+    }
+  }, 5 * 60_000);
+}
+
+export function stopBackgroundSyncScheduler(): void {
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+    schedulerTimer = null;
+  }
+}
