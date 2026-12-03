@@ -382,6 +382,303 @@ router.get('/locations', async (req, res, next) => {
   }
 });
 
+router.get('/timeline-insights', async (req, res, next) => {
+  try {
+    const spaceId =
+      typeof req.query.spaceId === 'string' && req.query.spaceId ? req.query.spaceId : undefined;
+    const now = new Date();
+    const rawMonth = req.query.month ? Number(req.query.month) : now.getUTCMonth() + 1;
+    const rawDay = req.query.day ? Number(req.query.day) : now.getUTCDate();
+    const targetMonth =
+      Number.isInteger(rawMonth) && rawMonth >= 1 && rawMonth <= 12
+        ? rawMonth
+        : now.getUTCMonth() + 1;
+    const targetDay =
+      Number.isInteger(rawDay) && rawDay >= 1 && rawDay <= 31 ? rawDay : now.getUTCDate();
+
+    const { favoriteSet, folderNameMap, baseFilter } = await getUserContextMaps(
+      req.user!.id,
+      spaceId,
+    );
+
+    const [yearMonthAgg, cityAgg, cameraAgg, dateRangeAgg, onThisDayDocs] = await Promise.all([
+      MediaFile.aggregate([
+        { $match: baseFilter },
+        {
+          $group: {
+            _id: {
+              year: { $year: '$captureDate' },
+              month: { $month: '$captureDate' },
+            },
+            count: { $sum: 1 },
+            imageCount: { $sum: { $cond: [{ $eq: ['$mediaType', 'image'] }, 1, 0] } },
+            videoCount: { $sum: { $cond: [{ $eq: ['$mediaType', 'video'] }, 1, 0] } },
+          },
+        },
+        { $sort: { '_id.year': -1, '_id.month': 1 } },
+      ]),
+      MediaFile.aggregate([
+        { $match: { ...baseFilter, 'gps.city': { $nin: [null, ''] } } },
+        {
+          $group: {
+            _id: { year: { $year: '$captureDate' }, city: '$gps.city' },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { '_id.year': -1, count: -1 } },
+      ]),
+      MediaFile.aggregate([
+        { $match: { ...baseFilter, 'camera.model': { $nin: [null, ''] } } },
+        {
+          $group: {
+            _id: { year: { $year: '$captureDate' }, model: '$camera.model' },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { '_id.year': -1, count: -1 } },
+      ]),
+      MediaFile.aggregate([
+        { $match: baseFilter },
+        {
+          $group: {
+            _id: null,
+            totalItems: { $sum: 1 },
+            firstCaptureDate: { $min: '$captureDate' },
+            latestCaptureDate: { $max: '$captureDate' },
+          },
+        },
+      ]),
+      MediaFile.find({
+        ...baseFilter,
+        $expr: {
+          $and: [
+            { $eq: [{ $month: '$captureDate' }, targetMonth] },
+            { $eq: [{ $dayOfMonth: '$captureDate' }, targetDay] },
+          ],
+        },
+      })
+        .sort({ captureDate: -1 })
+        .limit(36)
+        .lean(),
+    ]);
+
+    type YearBucket = {
+      year: number;
+      total: number;
+      imageCount: number;
+      videoCount: number;
+      monthsMap: Map<number, { count: number; imageCount: number; videoCount: number }>;
+    };
+
+    const yearBuckets = new Map<number, YearBucket>();
+    for (const row of yearMonthAgg as {
+      _id: { year: number; month: number };
+      count: number;
+      imageCount: number;
+      videoCount: number;
+    }[]) {
+      const yr = row._id.year;
+      if (!yr) continue;
+      let bucket = yearBuckets.get(yr);
+      if (!bucket) {
+        bucket = { year: yr, total: 0, imageCount: 0, videoCount: 0, monthsMap: new Map() };
+        yearBuckets.set(yr, bucket);
+      }
+      bucket.total += row.count;
+      bucket.imageCount += row.imageCount;
+      bucket.videoCount += row.videoCount;
+      bucket.monthsMap.set(row._id.month, {
+        count: row.count,
+        imageCount: row.imageCount,
+        videoCount: row.videoCount,
+      });
+    }
+
+    const sortedYearNums = Array.from(yearBuckets.keys()).sort((a, b) => b - a);
+
+    const citiesByYear = new Map<number, { name: string; count: number }[]>();
+    for (const row of cityAgg as { _id: { year: number; city: string }; count: number }[]) {
+      const list = citiesByYear.get(row._id.year) || [];
+      if (list.length < 4) {
+        list.push({ name: row._id.city, count: row.count });
+        citiesByYear.set(row._id.year, list);
+      }
+    }
+
+    const camerasByYear = new Map<number, { name: string; count: number }[]>();
+    for (const row of cameraAgg as { _id: { year: number; model: string }; count: number }[]) {
+      const list = camerasByYear.get(row._id.year) || [];
+      if (list.length < 3) {
+        list.push({ name: row._id.model, count: row.count });
+        camerasByYear.set(row._id.year, list);
+      }
+    }
+
+    // Fetch up to 6 highlight items per year and up to 4 sample items per year for targetMonth
+    const cappedYears = sortedYearNums.slice(0, 20);
+    const [yearHighlightsList, monthSamplesList, monthTopCityList] = await Promise.all([
+      Promise.all(
+        cappedYears.map((yr) =>
+          MediaFile.find({
+            ...baseFilter,
+            captureDate: {
+              $gte: new Date(Date.UTC(yr, 0, 1, 0, 0, 0)),
+              $lt: new Date(Date.UTC(yr + 1, 0, 1, 0, 0, 0)),
+            },
+          })
+            .sort({ captureDate: -1 })
+            .limit(6)
+            .lean(),
+        ),
+      ),
+      Promise.all(
+        cappedYears.map((yr) =>
+          MediaFile.find({
+            ...baseFilter,
+            captureDate: {
+              $gte: new Date(Date.UTC(yr, targetMonth - 1, 1, 0, 0, 0)),
+              $lt: new Date(Date.UTC(yr, targetMonth, 1, 0, 0, 0)),
+            },
+          })
+            .sort({ captureDate: -1 })
+            .limit(4)
+            .lean(),
+        ),
+      ),
+      MediaFile.aggregate([
+        {
+          $match: {
+            ...baseFilter,
+            'gps.city': { $nin: [null, ''] },
+            $expr: { $eq: [{ $month: '$captureDate' }, targetMonth] },
+          },
+        },
+        {
+          $group: {
+            _id: { year: { $year: '$captureDate' }, city: '$gps.city' },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { '_id.year': -1, count: -1 } },
+      ]),
+    ]);
+
+    const monthTopCityMap = new Map<number, string>();
+    for (const row of monthTopCityList as { _id: { year: number; city: string } }[]) {
+      if (!monthTopCityMap.has(row._id.year)) {
+        monthTopCityMap.set(row._id.year, row._id.city);
+      }
+    }
+
+    const years = sortedYearNums.map((yr, idx) => {
+      const bucket = yearBuckets.get(yr)!;
+      const months = Array.from({ length: 12 }, (_, i) => {
+        const m = i + 1;
+        const stats = bucket.monthsMap.get(m);
+        return {
+          month: m,
+          count: stats?.count ?? 0,
+          imageCount: stats?.imageCount ?? 0,
+          videoCount: stats?.videoCount ?? 0,
+        };
+      });
+      const busiest = months.reduce<{ month: number; count: number } | null>(
+        (best, cur) => (cur.count > (best?.count ?? 0) ? { month: cur.month, count: cur.count } : best),
+        null,
+      );
+      const rawHighlights = yearHighlightsList[idx] || [];
+      return {
+        year: yr,
+        total: bucket.total,
+        imageCount: bucket.imageCount,
+        videoCount: bucket.videoCount,
+        months,
+        busiestMonth: busiest,
+        topCities: citiesByYear.get(yr) || [],
+        topCameras: camerasByYear.get(yr) || [],
+        highlights: rawHighlights.map((doc) => serializeMedia(doc, favoriteSet, folderNameMap)),
+      };
+    });
+
+    // Build chronological (oldest -> newest) comparison for targetMonth across all years
+    const chronoYears = [...cappedYears].sort((a, b) => a - b);
+    const sampleMapByYear = new Map<number, ReturnType<typeof serializeMedia>[]>();
+    cappedYears.forEach((yr, idx) => {
+      sampleMapByYear.set(
+        yr,
+        (monthSamplesList[idx] || []).map((doc) => serializeMedia(doc, favoriteSet, folderNameMap)),
+      );
+    });
+
+    const monthComparisonEntries = chronoYears.map((yr, idx) => {
+      const bucket = yearBuckets.get(yr)!;
+      const mStats = bucket.monthsMap.get(targetMonth) ?? {
+        count: 0,
+        imageCount: 0,
+        videoCount: 0,
+      };
+      const prevYear = idx > 0 ? chronoYears[idx - 1] : undefined;
+      const prevStats = prevYear !== undefined ? yearBuckets.get(prevYear)?.monthsMap.get(targetMonth) : undefined;
+      const prevCount = prevStats?.count ?? 0;
+      const deltaFromPrevYear = prevYear !== undefined ? mStats.count - prevCount : null;
+      const deltaPercent =
+        prevYear !== undefined && prevCount > 0
+          ? Math.round(((mStats.count - prevCount) / prevCount) * 100)
+          : null;
+
+      return {
+        year: yr,
+        count: mStats.count,
+        imageCount: mStats.imageCount,
+        videoCount: mStats.videoCount,
+        deltaFromPrevYear,
+        deltaPercent,
+        topCity: monthTopCityMap.get(yr) || null,
+        sampleItems: sampleMapByYear.get(yr) || [],
+      };
+    });
+
+    // Group "On This Day" memories by year (newest first)
+    const onThisDayByYear = new Map<number, ReturnType<typeof serializeMedia>[]>();
+    for (const doc of onThisDayDocs) {
+      const yr = new Date(doc.captureDate).getUTCFullYear();
+      const list = onThisDayByYear.get(yr) || [];
+      if (list.length < 8) {
+        list.push(serializeMedia(doc, favoriteSet, folderNameMap));
+        onThisDayByYear.set(yr, list);
+      }
+    }
+    const onThisDayGroups = Array.from(onThisDayByYear.entries())
+      .sort((a, b) => b[0] - a[0])
+      .map(([yr, items]) => ({ year: yr, count: items.length, items }));
+
+    const rangeStats = dateRangeAgg[0] as
+      | { totalItems: number; firstCaptureDate?: Date; latestCaptureDate?: Date }
+      | undefined;
+
+    res.json({
+      summary: {
+        totalItems: rangeStats?.totalItems ?? 0,
+        yearsCount: sortedYearNums.length,
+        firstCaptureDate: rangeStats?.firstCaptureDate ?? null,
+        latestCaptureDate: rangeStats?.latestCaptureDate ?? null,
+      },
+      years,
+      monthComparison: {
+        month: targetMonth,
+        entries: monthComparisonEntries,
+      },
+      onThisDay: {
+        month: targetMonth,
+        day: targetDay,
+        groups: onThisDayGroups,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/:id', async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {

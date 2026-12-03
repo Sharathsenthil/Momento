@@ -12,7 +12,9 @@ import { SyncJob, type ISyncJob } from '../models/SyncJob.js';
 import { User } from '../models/User.js';
 import { getDriveClientForAccount, withRetry } from '../services/driveClient.js';
 import {
+  addMediaToAutoSyncedAlbum,
   deleteAutoSyncedAlbumBySource,
+  ensureAutoSyncedAlbum,
   reconcileFolderAutoAlbums,
   renameAutoSyncedAlbum,
   syncMediaItemAutoAlbumMembership,
@@ -219,6 +221,7 @@ export async function runInitialFolderSync(
     string,
     { name: string; mediaIds: mongoose.Types.ObjectId[] }
   >();
+  const liveAlbumIdByFirstLevel = new Map<string, mongoose.Types.ObjectId>();
 
   while (folderQueue.length > 0) {
     const currentItem = folderQueue.shift()!;
@@ -276,6 +279,7 @@ export async function runInitialFolderSync(
         job.totalDiscovered += mediaEntries.length;
         await job.save();
 
+        const batchMediaIds: mongoose.Types.ObjectId[] = [];
         await runWithConcurrency(mediaEntries, env.SYNC_CONCURRENCY, async (file) => {
           try {
             const result = await processDriveFile({
@@ -288,6 +292,7 @@ export async function runInitialFolderSync(
             job.processedCount += 1;
 
             if (result.mediaId && currentItem.firstLevelSubfolder) {
+              batchMediaIds.push(result.mediaId);
               const bucket = discoveredByFirstLevel.get(
                 currentItem.firstLevelSubfolder.driveFolderId,
               );
@@ -307,6 +312,28 @@ export async function runInitialFolderSync(
             }
           }
         });
+
+        // Create/populate the 1st-level subfolder album live as batches complete
+        if (currentItem.firstLevelSubfolder && batchMediaIds.length > 0) {
+          const fl = currentItem.firstLevelSubfolder;
+          let albumId = liveAlbumIdByFirstLevel.get(fl.driveFolderId);
+          if (!albumId) {
+            const album = await ensureAutoSyncedAlbum({
+              userId: folder.userId,
+              linkedFolderId: folder._id,
+              sourceDriveFolderId: fl.driveFolderId,
+              title: fl.name,
+              spaceId: folder.spaceId,
+            });
+            albumId = album._id;
+            liveAlbumIdByFirstLevel.set(fl.driveFolderId, albumId);
+          }
+          await addMediaToAutoSyncedAlbum({
+            userId: folder.userId,
+            albumId,
+            mediaIds: batchMediaIds,
+          });
+        }
       }
 
       pageToken = listRes.data.nextPageToken || undefined;

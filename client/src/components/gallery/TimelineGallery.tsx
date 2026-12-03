@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import { Check, Loader2, Play } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Loader2, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
 
@@ -219,6 +219,25 @@ export function TimelineGallery({
     }
   }, [hasMore, onLoadMore, isFetchingMore, virtualItems, virtualRows.length]);
 
+  const [collapsedYears, setCollapsedYears] = useState<Set<number>>(() => new Set());
+  const initializedCollapseRef = useRef(false);
+
+  useEffect(() => {
+    if (!initializedCollapseRef.current && timelineNav && timelineNav.length > 2) {
+      initializedCollapseRef.current = true;
+      setCollapsedYears(new Set(timelineNav.slice(2).map((y) => y.year)));
+    }
+  }, [timelineNav]);
+
+  const toggleYearCollapse = (year: number) => {
+    setCollapsedYears((prev) => {
+      const next = new Set(prev);
+      if (next.has(year)) next.delete(year);
+      else next.add(year);
+      return next;
+    });
+  };
+
   const scrollToMonthOrFetch = (year: number, month?: number) => {
     const key = month ? `ym-${year}-${month}` : `y-${year}`;
     const idx = anchorIndexMap.get(key);
@@ -391,37 +410,66 @@ export function TimelineGallery({
 
         {/* Sticky Year/Month Timeline Scrubber */}
         {timelineNav && timelineNav.length > 0 && (
-          <aside className="hidden xl:block w-40 shrink-0 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto border-l pl-4 space-y-3">
-            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+          <aside className="hidden xl:flex flex-col w-44 shrink-0 sticky top-20 max-h-[calc(100vh-6rem)] border-l pl-3">
+            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider pb-2.5 pr-2 shrink-0">
               Jump to
             </div>
-            {timelineNav.map((yr) => (
-              <div key={yr.year} className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => scrollToMonthOrFetch(yr.year)}
-                  className="text-sm font-semibold hover:text-primary flex items-center justify-between w-full"
-                >
-                  <span>{yr.year}</span>
-                  <span className="text-xs text-muted-foreground font-normal">{yr.total}</span>
-                </button>
-                <div className="space-y-0.5 pl-2.5 border-l">
-                  {yr.months.map((m) => (
-                    <button
-                      key={m.month}
-                      type="button"
-                      onClick={() => scrollToMonthOrFetch(yr.year, m.month)}
-                      className="block w-full text-left text-xs text-muted-foreground hover:text-foreground py-0.5"
-                    >
-                      {new Date(yr.year, m.month - 1, 1).toLocaleString(undefined, {
-                        month: 'short',
-                      })}{' '}
-                      ({m.count})
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
+            <div className="overflow-y-auto thin-scrollbar pr-1.5 space-y-2.5">
+              {timelineNav.map((yr) => {
+                const isCollapsed = collapsedYears.has(yr.year);
+                return (
+                  <div key={yr.year} className="space-y-1">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleYearCollapse(yr.year)}
+                        aria-label={isCollapsed ? `Expand ${yr.year}` : `Collapse ${yr.year}`}
+                        aria-expanded={!isCollapsed}
+                        className="p-0.5 -ml-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent/60 shrink-0"
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isCollapsed) toggleYearCollapse(yr.year);
+                          scrollToMonthOrFetch(yr.year);
+                        }}
+                        className="text-sm font-semibold hover:text-primary flex items-center justify-between flex-1 min-w-0"
+                      >
+                        <span>{yr.year}</span>
+                        <span className="text-xs text-muted-foreground font-normal tabular-nums">
+                          {yr.total}
+                        </span>
+                      </button>
+                    </div>
+                    {!isCollapsed && (
+                      <div className="space-y-0.5 pl-2.5 ml-1.5 border-l">
+                        {yr.months.map((m) => (
+                          <button
+                            key={m.month}
+                            type="button"
+                            onClick={() => scrollToMonthOrFetch(yr.year, m.month)}
+                            className="flex items-center justify-between w-full text-left text-xs text-muted-foreground hover:text-foreground py-0.5"
+                          >
+                            <span>
+                              {new Date(yr.year, m.month - 1, 1).toLocaleString(undefined, {
+                                month: 'short',
+                              })}
+                            </span>
+                            <span className="tabular-nums opacity-80">{m.count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </aside>
         )}
       </div>

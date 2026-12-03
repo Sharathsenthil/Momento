@@ -124,9 +124,12 @@ export function AppShell() {
     } else if (wasSyncingRef.current) {
       wasSyncingRef.current = false;
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
       queryClient.invalidateQueries({ queryKey: ['media-facets'] });
+      queryClient.invalidateQueries({ queryKey: ['timeline-insights'] });
+      queryClient.invalidateQueries({ queryKey: ['timeline-period'] });
     }
   }, [isSyncing, queryClient]);
 

@@ -34,12 +34,20 @@ export function AlbumsPage() {
   const [description, setDescription] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const syncStatusQuery = useQuery({
+    queryKey: ['sync-status'],
+    queryFn: () => apiFetch<{ isSyncing: boolean }>('/api/sync/status'),
+    refetchInterval: (query) => (query.state.data?.isSyncing ? 2500 : 30_000),
+  });
+  const isSyncing = syncStatusQuery.data?.isSyncing ?? false;
+
   const albumsQuery = useQuery({
     queryKey: ['albums', activeSpaceId],
     queryFn: () =>
       apiFetch<{ albums: AlbumCard[] }>(
         activeSpaceId ? `/api/albums?spaceId=${activeSpaceId}` : '/api/albums',
       ),
+    refetchInterval: isSyncing ? 4000 : false,
   });
 
   const createMutation = useMutation({
