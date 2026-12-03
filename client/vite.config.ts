@@ -15,6 +15,7 @@ export default defineConfig({
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
           'vendor-query': ['@tanstack/react-query'],
+          'vendor-motion': ['motion', '@use-gesture/react', '@tanstack/react-virtual'],
           'vendor-leaflet': ['leaflet', 'react-leaflet', 'leaflet.markercluster'],
           'vendor-icons': ['lucide-react'],
         },

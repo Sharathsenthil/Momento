@@ -151,6 +151,7 @@ export function AlbumDetailPage() {
             <div key={item.id} className="group relative aspect-square rounded-xl overflow-hidden bg-muted">
               <button
                 type="button"
+                data-media-tile={item.id}
                 onClick={() => setViewerIndex(idx)}
                 aria-label={`Open ${item.fileName}`}
                 className="block h-full w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"

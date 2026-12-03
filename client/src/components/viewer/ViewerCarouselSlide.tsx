@@ -1,0 +1,111 @@
+import { useState } from 'react';
+import { motion, type MotionValue } from 'motion/react';
+import { Loader2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { MediaFileItem } from '@/types';
+
+export function ViewerCarouselSlide({
+  item,
+  isCurrent,
+  showOriginalRes,
+  showInfo,
+  zoomScale,
+  panX,
+  panY,
+}: {
+  item: MediaFileItem;
+  isCurrent: boolean;
+  showOriginalRes: boolean;
+  showInfo: boolean;
+  zoomScale?: MotionValue<number>;
+  panX?: MotionValue<number>;
+  panY?: MotionValue<number>;
+}) {
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+
+  const thumbUrl = `/api/media/${item.id}/thumbnail`;
+  const contentUrl =
+    item.mediaType === 'image' && !showOriginalRes
+      ? `/api/media/${item.id}/content?mode=view`
+      : `/api/media/${item.id}/content`;
+  const isHighResLoaded = loadedUrl === contentUrl;
+
+  if (item.mediaType === 'video') {
+    return (
+      <div className="relative flex items-center justify-center h-full w-full shrink-0">
+        {isCurrent ? (
+          <video
+            key={item.id}
+            src={contentUrl}
+            controls
+            autoPlay
+            playsInline
+            className="max-h-full max-w-full object-contain"
+          />
+        ) : (
+          <img
+            src={thumbUrl}
+            alt={item.fileName}
+            draggable={false}
+            className="max-h-full max-w-full object-contain select-none"
+          />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative flex items-center justify-center h-full w-full shrink-0 overflow-hidden">
+      <motion.div
+        style={
+          isCurrent && zoomScale && panX && panY
+            ? {
+                scale: zoomScale,
+                x: panX,
+                y: panY,
+                willChange: 'transform',
+              }
+            : undefined
+        }
+        className="relative flex items-center justify-center h-full w-full"
+      >
+        {/* Cached instant grid thumbnail layer (zero blank frame) */}
+        <img
+          src={thumbUrl}
+          alt={isHighResLoaded ? '' : item.fileName}
+          draggable={false}
+          decoding="async"
+          className={cn(
+            'max-h-full max-w-full object-contain select-none transition-opacity duration-200',
+            isHighResLoaded ? 'opacity-0 pointer-events-none' : 'opacity-95',
+          )}
+        />
+
+        {/* High-res view / original image fades seamlessly over top */}
+        <img
+          key={contentUrl}
+          src={contentUrl}
+          alt={item.fileName}
+          draggable={false}
+          decoding="async"
+          onLoad={() => setLoadedUrl(contentUrl)}
+          className={cn(
+            'select-none transition-opacity duration-200',
+            isHighResLoaded ? 'opacity-100' : 'opacity-0 pointer-events-none',
+            showOriginalRes && isCurrent
+              ? 'absolute max-w-none max-h-none'
+              : 'absolute inset-0 m-auto max-h-full max-w-full object-contain',
+            showInfo && 'md:max-h-full',
+          )}
+        />
+      </motion.div>
+
+      {isCurrent && !isHighResLoaded && (
+        <div className="pointer-events-none absolute bottom-24 right-4 flex items-center gap-1.5 rounded-full bg-black/65 backdrop-blur-md px-2.5 py-1 text-[11px] text-white/90">
+          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          <span>Loading HD...</span>
+        </div>
+      )}
+    </div>
+  );
+}

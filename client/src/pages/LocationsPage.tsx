@@ -254,18 +254,22 @@ export function LocationsPage() {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
             {visibleItems.map((item, idx) => (
-              <div
+              <button
                 key={item.id}
+                type="button"
+                data-media-tile={item.id}
                 onClick={() => setViewerIndex(idx)}
-                className="aspect-square overflow-hidden rounded-lg bg-muted cursor-pointer hover:opacity-90 transition-opacity"
+                aria-label={`Open ${item.fileName}`}
+                className="aspect-square overflow-hidden rounded-lg bg-muted cursor-pointer hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <img
                   src={`/api/media/${item.id}/thumbnail`}
                   alt={item.fileName}
                   loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover"
                 />
-              </div>
+              </button>
             ))}
           </div>
         </div>

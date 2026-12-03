@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { Check, Loader2, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
@@ -9,11 +10,122 @@ export interface TimelineNavYear {
   months: { month: number; count: number }[];
 }
 
+interface DayEntry {
+  item: MediaFileItem;
+  flatIndex: number;
+}
+
+export type VirtualGalleryRow =
+  | {
+      type: 'header';
+      key: string;
+      year: number;
+      month: number;
+      dayLabel: string;
+      groupIds: string[];
+      height: number;
+    }
+  | {
+      type: 'media-row';
+      key: string;
+      entries: DayEntry[];
+      height: number;
+    };
+
+export function buildVirtualGalleryRows(
+  items: MediaFileItem[],
+  cols: number,
+  gap: number,
+  tileSize: number,
+): { virtualRows: VirtualGalleryRow[]; anchorIndexMap: Map<string, number> } {
+  const dayGroups: {
+    key: string;
+    year: number;
+    month: number;
+    dayLabel: string;
+    entries: DayEntry[];
+  }[] = [];
+
+  const indexMap = new Map<string, number>();
+
+  items.forEach((item, flatIndex) => {
+    const d = new Date(item.captureDate);
+    const year = d.getFullYear();
+    const month = d.getMonth() + 1;
+    const key = `${year}-${String(month).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    const existingIdx = indexMap.get(key);
+    if (existingIdx !== undefined) {
+      dayGroups[existingIdx].entries.push({ item, flatIndex });
+    } else {
+      const dayLabel = d.toLocaleDateString(undefined, {
+        weekday: 'short',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      });
+      indexMap.set(key, dayGroups.length);
+      dayGroups.push({
+        key,
+        year,
+        month,
+        dayLabel,
+        entries: [{ item, flatIndex }],
+      });
+    }
+  });
+
+  const virtualRows: VirtualGalleryRow[] = [];
+  const anchorIndexMap = new Map<string, number>();
+  const headerHeight = 44;
+  const rowHeight = tileSize + gap;
+
+  for (const group of dayGroups) {
+    const groupIds = group.entries.map((e) => e.item.id);
+    const rowIndex = virtualRows.length;
+    const ymKey = `ym-${group.year}-${group.month}`;
+    const yKey = `y-${group.year}`;
+    if (!anchorIndexMap.has(ymKey)) anchorIndexMap.set(ymKey, rowIndex);
+    if (!anchorIndexMap.has(yKey)) anchorIndexMap.set(yKey, rowIndex);
+
+    virtualRows.push({
+      type: 'header',
+      key: `h-${group.key}`,
+      year: group.year,
+      month: group.month,
+      dayLabel: group.dayLabel,
+      groupIds,
+      height: headerHeight,
+    });
+
+    for (let i = 0; i < group.entries.length; i += cols) {
+      const chunk = group.entries.slice(i, i + cols);
+      const isLastRowOfGroup = i + cols >= group.entries.length;
+      virtualRows.push({
+        type: 'media-row',
+        key: `r-${group.key}-${i}`,
+        entries: chunk,
+        height: rowHeight + (isLastRowOfGroup ? 14 : 0),
+      });
+    }
+  }
+
+  return { virtualRows, anchorIndexMap };
+}
+
 function formatDuration(sec?: number): string {
   if (!sec || sec <= 0) return '0:00';
   const mins = Math.floor(sec / 60);
   const rem = sec % 60;
   return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+function getResponsiveGridSpec(viewportWidth: number): { cols: number; gap: number } {
+  if (viewportWidth >= 1536) return { cols: 7, gap: 6 };
+  if (viewportWidth >= 1024) return { cols: 6, gap: 6 };
+  if (viewportWidth >= 768) return { cols: 5, gap: 6 };
+  if (viewportWidth >= 640) return { cols: 4, gap: 6 };
+  return { cols: 3, gap: 4 };
 }
 
 export function TimelineGallery({
@@ -41,71 +153,77 @@ export function TimelineGallery({
   onToggleDaySelect?: (mediaIds: string[]) => void;
   onJumpToYearMonth?: (year: number, month?: number) => void;
 }) {
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const gridWrapRef = useRef<HTMLDivElement | null>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  const [gridMetrics, setGridMetrics] = useState(() => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const { cols, gap } = getResponsiveGridSpec(vw);
+    const estWidth = typeof window !== 'undefined' ? Math.max(320, vw - 32) : 960;
+    const tileSize = Math.max(72, Math.floor((estWidth - (cols - 1) * gap) / cols));
+    return { cols, gap, tileSize };
+  });
 
+  useLayoutEffect(() => {
+    const el = gridWrapRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const containerWidth = el.clientWidth;
+      if (containerWidth <= 0) return;
+      const vw = window.innerWidth;
+      const { cols, gap } = getResponsiveGridSpec(vw);
+      const tileSize = Math.max(64, Math.floor((containerWidth - (cols - 1) * gap) / cols));
+      setGridMetrics((prev) =>
+        prev.cols === cols && prev.gap === gap && prev.tileSize === tileSize
+          ? prev
+          : { cols, gap, tileSize },
+      );
+      setScrollMargin(Math.round(el.getBoundingClientRect().top + window.scrollY));
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [items.length, selectionMode]);
+
+  // Flatten days + responsive media rows for 5,000+ photo window virtualization
+  const { virtualRows, anchorIndexMap } = useMemo(
+    () => buildVirtualGalleryRows(items, gridMetrics.cols, gridMetrics.gap, gridMetrics.tileSize),
+    [items, gridMetrics.cols, gridMetrics.gap, gridMetrics.tileSize],
+  );
+
+  const virtualizer = useWindowVirtualizer({
+    count: virtualRows.length,
+    estimateSize: (index) => virtualRows[index]?.height ?? 120,
+    overscan: 6,
+    scrollMargin,
+  });
+
+  useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [virtualizer, gridMetrics.tileSize, gridMetrics.cols]);
+
+  const virtualItems = virtualizer.getVirtualItems();
+
+  // Trigger next page fetch smoothly as user approaches end of virtualized list
   useEffect(() => {
-    if (!hasMore || !onLoadMore || !sentinelRef.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !isFetchingMore) {
-          onLoadMore();
-        }
-      },
-      { rootMargin: '600px' },
-    );
-    observer.observe(sentinelRef.current);
-    return () => observer.disconnect();
-  }, [hasMore, isFetchingMore, onLoadMore]);
-
-  // Group items by Year -> Month -> Day preserving display order
-  const grouped = useMemo(() => {
-    const dayGroups: {
-      key: string;
-      year: number;
-      month: number;
-      dayLabel: string;
-      monthAnchor: string;
-      entries: { item: MediaFileItem; flatIndex: number }[];
-    }[] = [];
-
-    const indexMap = new Map<string, number>();
-
-    items.forEach((item, flatIndex) => {
-      const d = new Date(item.captureDate);
-      const year = d.getFullYear();
-      const month = d.getMonth() + 1;
-      const key = `${year}-${String(month).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const dayLabel = d.toLocaleDateString(undefined, {
-        weekday: 'short',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      });
-
-      const existingIdx = indexMap.get(key);
-      if (existingIdx !== undefined) {
-        dayGroups[existingIdx].entries.push({ item, flatIndex });
-      } else {
-        indexMap.set(key, dayGroups.length);
-        dayGroups.push({
-          key,
-          year,
-          month,
-          dayLabel,
-          monthAnchor: `ym-${year}-${month}`,
-          entries: [{ item, flatIndex }],
-        });
-      }
-    });
-
-    return dayGroups;
-  }, [items]);
+    if (!hasMore || !onLoadMore || isFetchingMore || virtualItems.length === 0) return;
+    const lastVisible = virtualItems[virtualItems.length - 1];
+    if (lastVisible && lastVisible.index >= virtualRows.length - 8) {
+      onLoadMore();
+    }
+  }, [hasMore, onLoadMore, isFetchingMore, virtualItems, virtualRows.length]);
 
   const scrollToMonthOrFetch = (year: number, month?: number) => {
-    const selector = month ? `#ym-${year}-${month}` : `[data-year="${year}"]`;
-    const el = document.querySelector(selector);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const key = month ? `ym-${year}-${month}` : `y-${year}`;
+    const idx = anchorIndexMap.get(key);
+    if (idx !== undefined) {
+      virtualizer.scrollToIndex(idx, { align: 'start', behavior: 'smooth' });
     } else if (onJumpToYearMonth) {
       onJumpToYearMonth(year, month);
     }
@@ -131,47 +249,76 @@ export function TimelineGallery({
       )}
 
       <div className="flex gap-6 items-start">
-        <div className="flex-1 min-w-0 space-y-6">
-          {grouped.map((group) => {
-            const groupIds = group.entries.map((e) => e.item.id);
-            const allDaySelected =
-              selectionMode &&
-              groupIds.length > 0 &&
-              groupIds.every((id) => selectedIds?.has(id));
+        <div ref={gridWrapRef} className="flex-1 min-w-0">
+          <div
+            style={{
+              height: `${virtualizer.getTotalSize()}px`,
+              width: '100%',
+              position: 'relative',
+            }}
+          >
+            {virtualItems.map((vRow) => {
+              const row = virtualRows[vRow.index];
+              if (!row) return null;
+              const yOffset = vRow.start - virtualizer.options.scrollMargin;
 
-            return (
-              <section
-                key={group.key}
-                id={group.monthAnchor}
-                data-year={group.year}
-                style={{ contentVisibility: 'auto', containIntrinsicSize: '260px' }}
-                className="space-y-2.5 scroll-mt-20"
-              >
+              if (row.type === 'header') {
+                const allDaySelected =
+                  selectionMode &&
+                  row.groupIds.length > 0 &&
+                  row.groupIds.every((id) => selectedIds?.has(id));
+
+                return (
+                  <div
+                    key={row.key}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      height: `${vRow.size}px`,
+                      transform: `translate3d(0, ${yOffset}px, 0)`,
+                    }}
+                    className="flex items-center justify-between gap-2 py-2"
+                  >
+                    <h2 className="text-sm sm:text-base font-semibold tracking-tight text-foreground truncate">
+                      {row.dayLabel}
+                    </h2>
+                    {selectionMode && onToggleDaySelect && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleDaySelect(row.groupIds)}
+                        className="text-xs font-medium text-primary hover:underline px-1 shrink-0"
+                      >
+                        {allDaySelected ? 'Unselect day' : 'Select day'}
+                      </button>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
                 <div
-                  style={{ top: 'calc(4rem + env(safe-area-inset-top))' }}
-                  className="sticky z-10 bg-background/95 py-2 flex items-center justify-between gap-2"
+                  key={row.key}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: `${gridMetrics.tileSize}px`,
+                    transform: `translate3d(0, ${yOffset}px, 0)`,
+                    display: 'grid',
+                    gridTemplateColumns: `repeat(${gridMetrics.cols}, minmax(0, 1fr))`,
+                    gap: `${gridMetrics.gap}px`,
+                  }}
                 >
-                  <h2 className="text-sm sm:text-base font-semibold tracking-tight text-foreground">
-                    {group.dayLabel}
-                  </h2>
-                  {selectionMode && onToggleDaySelect && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleDaySelect(groupIds)}
-                      className="text-xs font-medium text-primary hover:underline px-1"
-                    >
-                      {allDaySelected ? 'Unselect day' : 'Select day'}
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-7 gap-1 sm:gap-1.5">
-                  {group.entries.map(({ item, flatIndex }) => {
+                  {row.entries.map(({ item, flatIndex }) => {
                     const isSelected = Boolean(selectionMode && selectedIds?.has(item.id));
                     return (
                       <button
                         key={item.id}
                         type="button"
+                        data-media-tile={item.id}
                         onClick={() =>
                           selectionMode ? onToggleSelect?.(item.id) : onSelectMedia(flatIndex)
                         }
@@ -182,7 +329,7 @@ export function TimelineGallery({
                         }
                         aria-pressed={selectionMode ? isSelected : undefined}
                         className={cn(
-                          'group relative aspect-square w-full overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer text-left transition-transform duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+                          'group relative h-full w-full overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer text-left transition-transform duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
                           isSelected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
                         )}
                       >
@@ -228,15 +375,15 @@ export function TimelineGallery({
                     );
                   })}
                 </div>
-              </section>
-            );
-          })}
+              );
+            })}
+          </div>
 
-          <div ref={sentinelRef} className="h-10 flex items-center justify-center">
+          <div className="h-12 flex items-center justify-center">
             {isFetchingMore && (
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading more photos...
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Loading more photos...</span>
               </div>
             )}
           </div>
