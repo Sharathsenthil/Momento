@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronRight, Folder, Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,8 +39,9 @@ export function DriveFolderPickerModal({
 }) {
   const queryClient = useQueryClient();
   const { spaces, activeSpaceId } = useSpace();
-  const contributableSpaces = spaces.filter(
-    (s) => s.myRole === 'owner' || s.myRole === 'contributor',
+  const contributableSpaces = useMemo(
+    () => spaces.filter((s) => s.myRole === 'owner' || s.myRole === 'contributor'),
+    [spaces],
   );
   const [selectedAccountId, setSelectedAccountId] = useState<string>(accounts[0]?.id || '');
   const [targetSpaceId, setTargetSpaceId] = useState<string>('');
@@ -49,6 +50,7 @@ export function DriveFolderPickerModal({
   ]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedFolders, setSelectedFolders] = useState<Map<string, DriveFolderNode>>(new Map());
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     if (!selectedAccountId && accounts[0]?.id) {
@@ -57,10 +59,11 @@ export function DriveFolderPickerModal({
   }, [accounts, selectedAccountId]);
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       const canUseActive = activeSpaceId && contributableSpaces.some((s) => s.id === activeSpaceId);
       setTargetSpaceId(canUseActive ? activeSpaceId : '');
     }
+    wasOpenRef.current = open;
   }, [open, activeSpaceId, contributableSpaces]);
 
   const currentFolderId = breadcrumbs[breadcrumbs.length - 1]?.id || 'root';
@@ -68,6 +71,7 @@ export function DriveFolderPickerModal({
   const browseQuery = useQuery({
     queryKey: ['drive-browse', selectedAccountId, currentFolderId, searchTerm],
     enabled: open && Boolean(selectedAccountId),
+    placeholderData: keepPreviousData,
     queryFn: () => {
       const qs = new URLSearchParams({ parentId: currentFolderId });
       if (searchTerm.trim()) qs.set('search', searchTerm.trim());

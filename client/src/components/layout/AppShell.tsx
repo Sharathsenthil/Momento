@@ -97,6 +97,18 @@ export function AppShell() {
     setSearchText(searchParams.get('q') || '');
   }, [searchParams]);
 
+  // Warm lazy route chunks on idle so tab switching is instant with no loading flash
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('@/pages/TimelinePage');
+      void import('@/pages/AlbumsPage');
+      void import('@/pages/FoldersPage');
+      void import('@/pages/LocationsPage');
+      void import('@/pages/SpacesPage');
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const syncStatusQuery = useQuery({
     queryKey: ['sync-status'],
     queryFn: () =>

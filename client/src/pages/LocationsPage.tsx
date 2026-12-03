@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet.markercluster';
@@ -44,6 +44,7 @@ export function LocationsPage() {
 
   const locationsQuery = useQuery({
     queryKey: ['media-locations', activeSpaceId, year, startDate, endDate],
+    placeholderData: keepPreviousData,
     queryFn: () => {
       const qs = new URLSearchParams();
       if (activeSpaceId) qs.set('spaceId', activeSpaceId);
@@ -53,6 +54,10 @@ export function LocationsPage() {
       return apiFetch<LocationsResponse>(`/api/media/locations?${qs.toString()}`);
     },
   });
+
+  useEffect(() => {
+    setSelectedLabel(null);
+  }, [activeSpaceId]);
 
   const favoriteMutation = useMutation({
     mutationFn: (mediaId: string) =>

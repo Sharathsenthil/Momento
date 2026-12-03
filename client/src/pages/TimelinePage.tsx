@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight,
   Camera,
@@ -116,6 +116,8 @@ export function TimelinePage() {
 
   const insightsQuery = useQuery({
     queryKey: ['timeline-insights', activeSpaceId, selectedMonthReel],
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
     queryFn: () => {
       const params = new URLSearchParams({
         month: String(selectedMonthReel),
@@ -126,9 +128,14 @@ export function TimelinePage() {
     },
   });
 
+  useEffect(() => {
+    setFocusedPeriod(null);
+  }, [activeSpaceId]);
+
   const periodMediaQuery = useQuery({
     queryKey: ['timeline-period', activeSpaceId, focusedPeriod?.year, focusedPeriod?.month],
     enabled: Boolean(focusedPeriod),
+    placeholderData: keepPreviousData,
     queryFn: () => {
       const params = new URLSearchParams({
         year: String(focusedPeriod!.year),
@@ -233,12 +240,25 @@ export function TimelinePage() {
     setViewerIndex(idx);
   };
 
-  if (insightsQuery.isLoading) {
+  if (insightsQuery.isLoading && !insightsQuery.data) {
     return (
       <div className="flex items-center justify-center py-24 text-sm text-muted-foreground gap-2">
         <Loader2 className="h-5 w-5 animate-spin" />
         Opening your memory chapters...
       </div>
+    );
+  }
+
+  if (insightsQuery.isError && !insightsQuery.data) {
+    return (
+      <Card>
+        <CardContent className="py-16 text-center space-y-3">
+          <div className="text-base font-medium text-destructive">Unable to load memory timeline</div>
+          <Button type="button" size="sm" onClick={() => insightsQuery.refetch()}>
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -731,9 +751,14 @@ export function TimelinePage() {
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
-              Every {MONTH_FULL[selectedMonthReel - 1]} Through Time
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
+                Every {MONTH_FULL[selectedMonthReel - 1]} Through Time
+              </h2>
+              {insightsQuery.isFetching && (
+                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+              )}
+            </div>
             <p className="text-xs text-muted-foreground">
               See how your {MONTH_FULL[selectedMonthReel - 1]} moments evolved from year to year.
             </p>

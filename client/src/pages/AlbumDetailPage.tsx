@@ -83,6 +83,17 @@ export function AlbumDetailPage() {
     );
   }
 
+  if (detailQuery.isError) {
+    return (
+      <div className="rounded-xl border p-12 text-center space-y-3">
+        <div className="text-base font-medium text-destructive">Unable to load album</div>
+        <Button size="sm" onClick={() => detailQuery.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
   const album = detailQuery.data?.album;
   const items = detailQuery.data?.items ?? [];
   if (!album) return null;

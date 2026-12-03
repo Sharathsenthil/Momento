@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderOpen, Loader2, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -43,6 +43,7 @@ export function AlbumsPage() {
 
   const albumsQuery = useQuery({
     queryKey: ['albums', activeSpaceId],
+    placeholderData: keepPreviousData,
     queryFn: () =>
       apiFetch<{ albums: AlbumCard[] }>(
         activeSpaceId ? `/api/albums?spaceId=${activeSpaceId}` : '/api/albums',

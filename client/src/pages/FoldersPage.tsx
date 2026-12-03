@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
   CheckCircle2,
@@ -72,6 +72,7 @@ export function FoldersPage() {
 
   const foldersQuery = useQuery({
     queryKey: ['folders', activeSpaceId],
+    placeholderData: keepPreviousData,
     queryFn: () =>
       apiFetch<{ folders: LinkedFolder[]; sharedFolders: SharedFolderSummary[] }>(
         activeSpaceId ? `/api/folders?spaceId=${activeSpaceId}` : '/api/folders',

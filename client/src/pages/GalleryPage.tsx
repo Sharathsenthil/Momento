@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpDown,
   Check,
@@ -72,6 +72,19 @@ export function GalleryPage({
   const [actionBanner, setActionBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const albumMenuRef = useRef<HTMLDivElement | null>(null);
+  const prevRouteFolderRef = useRef<string | undefined>(routeFolderId);
+  const [debouncedQ, setDebouncedQ] = useState(filters.q);
+  const [debouncedLocation, setDebouncedLocation] = useState(filters.location);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQ(filters.q), 220);
+    return () => window.clearTimeout(t);
+  }, [filters.q]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedLocation(filters.location), 220);
+    return () => window.clearTimeout(t);
+  }, [filters.location]);
 
   useEffect(() => {
     if (!albumMenuOpen) return;
@@ -91,14 +104,23 @@ export function GalleryPage({
 
   useEffect(() => {
     const qParam = searchParams.get('q') || '';
+    const wasFolderRoute = Boolean(prevRouteFolderRef.current);
+    prevRouteFolderRef.current = routeFolderId;
     setFilters((prev) => ({
       ...prev,
       q: qParam,
-      folderId: routeFolderId || prev.folderId,
+      folderId: routeFolderId ? routeFolderId : wasFolderRoute ? '' : prev.folderId,
       mediaType: view === 'videos' ? 'video' : '',
       favoritesOnly: view === 'favorites',
     }));
+    setSelectionMode(false);
+    setSelectedIds(new Set());
   }, [searchParams, routeFolderId, view]);
+
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }, [activeSpaceId]);
 
   const foldersQuery = useQuery({
     queryKey: ['folders', activeSpaceId],
@@ -116,45 +138,51 @@ export function GalleryPage({
       ),
   });
 
+  const effectiveFilters = useMemo(
+    () => ({ ...filters, q: debouncedQ, location: debouncedLocation }),
+    [filters, debouncedQ, debouncedLocation],
+  );
+
   const isSearchActive = Boolean(
-    filters.q.trim() ||
-    filters.year ||
-    filters.month ||
-    filters.startDate ||
-    filters.endDate ||
-    filters.location.trim() ||
-    filters.cameraModel ||
-    filters.format ||
-    (filters.mediaType && view !== 'videos') ||
-    (filters.folderId && view !== 'folder') ||
-    (filters.favoritesOnly && view !== 'favorites'),
+    effectiveFilters.q.trim() ||
+    effectiveFilters.year ||
+    effectiveFilters.month ||
+    effectiveFilters.startDate ||
+    effectiveFilters.endDate ||
+    effectiveFilters.location.trim() ||
+    effectiveFilters.cameraModel ||
+    effectiveFilters.format ||
+    (effectiveFilters.mediaType && view !== 'videos') ||
+    (effectiveFilters.folderId && view !== 'folder') ||
+    (effectiveFilters.favoritesOnly && view !== 'favorites'),
   );
 
   const apiView = view === 'timeline' ? 'all' : view;
 
   const mediaQuery = useInfiniteQuery({
-    queryKey: ['media-gallery', apiView, activeSpaceId, routeFolderId, filters, isSearchActive],
+    queryKey: ['media-gallery', apiView, activeSpaceId, routeFolderId, effectiveFilters, isSearchActive],
     initialPageParam: 1,
+    placeholderData: keepPreviousData,
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({
         page: String(pageParam),
         limit: '60',
-        sort: filters.sort,
+        sort: effectiveFilters.sort,
       });
       if (activeSpaceId) params.set('spaceId', activeSpaceId);
 
       if (isSearchActive) {
-        if (filters.q.trim()) params.set('q', filters.q.trim());
-        if (filters.year) params.set('year', filters.year);
-        if (filters.month) params.set('month', filters.month);
-        if (filters.startDate) params.set('startDate', filters.startDate);
-        if (filters.endDate) params.set('endDate', filters.endDate);
-        if (filters.location.trim()) params.set('location', filters.location.trim());
-        if (filters.cameraModel) params.set('cameraModel', filters.cameraModel);
-        if (filters.format) params.set('format', filters.format);
-        if (filters.mediaType) params.set('mediaType', filters.mediaType);
-        if (filters.folderId) params.set('folderId', filters.folderId);
-        if (filters.favoritesOnly) params.set('favoritesOnly', 'true');
+        if (effectiveFilters.q.trim()) params.set('q', effectiveFilters.q.trim());
+        if (effectiveFilters.year) params.set('year', effectiveFilters.year);
+        if (effectiveFilters.month) params.set('month', effectiveFilters.month);
+        if (effectiveFilters.startDate) params.set('startDate', effectiveFilters.startDate);
+        if (effectiveFilters.endDate) params.set('endDate', effectiveFilters.endDate);
+        if (effectiveFilters.location.trim()) params.set('location', effectiveFilters.location.trim());
+        if (effectiveFilters.cameraModel) params.set('cameraModel', effectiveFilters.cameraModel);
+        if (effectiveFilters.format) params.set('format', effectiveFilters.format);
+        if (effectiveFilters.mediaType) params.set('mediaType', effectiveFilters.mediaType);
+        if (effectiveFilters.folderId) params.set('folderId', effectiveFilters.folderId);
+        if (effectiveFilters.favoritesOnly) params.set('favoritesOnly', 'true');
         return apiFetch<MediaListResponse>(`/api/media/search?${params.toString()}`);
       }
 
@@ -375,9 +403,14 @@ export function GalleryPage({
             {title}
             {activeSpace ? ` · ${activeSpace.name}` : ''}
           </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            {totalCount} {totalCount === 1 ? 'item' : 'items'}
-            {activeSpace ? ` in ${activeSpace.name}` : ''}
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 flex items-center gap-2">
+            <span>
+              {totalCount} {totalCount === 1 ? 'item' : 'items'}
+              {activeSpace ? ` in ${activeSpace.name}` : ''}
+            </span>
+            {mediaQuery.isFetching && !mediaQuery.isLoading && !mediaQuery.isFetchingNextPage && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+            )}
           </p>
         </div>
 
@@ -678,7 +711,7 @@ export function GalleryPage({
         expanded={filtersExpanded}
       />
 
-      {mediaQuery.isLoading ? (
+      {mediaQuery.isLoading && allItems.length === 0 ? (
         <div className="flex items-center justify-center py-20 gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" />
           Loading your gallery...
