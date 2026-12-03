@@ -24,6 +24,7 @@ export function createApp() {
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       contentSecurityPolicy:
         env.NODE_ENV === 'production'
           ? {
@@ -34,6 +35,7 @@ export function createApp() {
                   'data:',
                   'blob:',
                   'https://*.tile.openstreetmap.org',
+                  'https://*.basemaps.cartocdn.com',
                   'https://*.googleusercontent.com',
                 ],
                 scriptSrc: ["'self'"],
