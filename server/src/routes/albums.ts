@@ -179,7 +179,7 @@ router.get('/:id', async (req, res, next) => {
     const mediaIds = albumItems.map((i) => i.mediaId);
 
     const [mediaDocs, favorites, folders] = await Promise.all([
-      MediaFile.find({ _id: { $in: mediaIds }, isTrashedInDrive: { $ne: true } }).lean(),
+      MediaFile.find({ _id: { $in: mediaIds }, isTrashedInDrive: false }).lean(),
       Favorite.find({ userId, mediaId: { $in: mediaIds } }).select('mediaId').lean(),
       LinkedFolder.find(album.spaceId ? { spaceId: album.spaceId } : { userId })
         .select('_id displayLabel')

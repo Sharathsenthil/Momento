@@ -200,12 +200,12 @@ async function refreshFolderCounts(folderId: mongoose.Types.ObjectId): Promise<v
     MediaFile.countDocuments({
       folderIds: folderId,
       mediaType: 'image',
-      isTrashedInDrive: { $ne: true },
+      isTrashedInDrive: false,
     }),
     MediaFile.countDocuments({
       folderIds: folderId,
       mediaType: 'video',
-      isTrashedInDrive: { $ne: true },
+      isTrashedInDrive: false,
     }),
   ]);
   await LinkedFolder.updateOne({ _id: folderId }, { $set: { imageCount, videoCount } });

@@ -66,11 +66,16 @@ export const authRateLimiter = rateLimit({
   },
 });
 
+// Grid thumbnails are cheap authenticated cache hits and a single screen/scroll legitimately fires
+// dozens of them; counting them against the 600/min budget made tiles fail with 429 and stay blank.
+const THUMBNAIL_PATH = /^\/media\/[^/]+\/thumbnail$/;
+
 export const apiRateLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: env.NODE_ENV === 'test' ? 5000 : 600,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.method === 'GET' && THUMBNAIL_PATH.test(req.path),
   message: {
     error: {
       code: 'RATE_LIMITED',

@@ -99,6 +99,43 @@ export async function getDriveClientForAccount(
   return { drive, oauth2Client };
 }
 
+type DriveClientBundle = Awaited<ReturnType<typeof getDriveClientForAccount>>;
+
+const DRIVE_CLIENT_TTL_MS = 10 * 60_000;
+const DRIVE_CLIENT_MAX = 25;
+const driveClientCache = new Map<string, { expires: number; bundle: Promise<DriveClientBundle> }>();
+
+/**
+ * Returns a memoized Drive client for a linked account (null when the account does not exist).
+ * Thumbnail cache misses used to run a GoogleAccount lookup, token decryption and OAuth client
+ * construction per image; with thousands of cold thumbnails that dominated latency. The cached
+ * OAuth client refreshes its own access token and persists it through the `tokens` handler.
+ */
+export async function getCachedDriveClient(
+  accountId: unknown,
+  userId: unknown,
+): Promise<DriveClientBundle | null> {
+  const key = `${String(userId)}:${String(accountId)}`;
+  const hit = driveClientCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.bundle;
+
+  const account = await GoogleAccount.findOne({ _id: accountId, userId });
+  if (!account) return null;
+
+  const again = driveClientCache.get(key);
+  if (again && again.expires > Date.now()) return again.bundle;
+
+  const bundle = getDriveClientForAccount(account);
+  if (driveClientCache.size >= DRIVE_CLIENT_MAX) driveClientCache.clear();
+  driveClientCache.set(key, { expires: Date.now() + DRIVE_CLIENT_TTL_MS, bundle });
+  bundle.catch(() => driveClientCache.delete(key));
+  return bundle;
+}
+
+export function invalidateDriveClient(accountId: unknown, userId: unknown): void {
+  driveClientCache.delete(`${String(userId)}:${String(accountId)}`);
+}
+
 export interface DriveFolderEntry {
   id: string;
   name: string;

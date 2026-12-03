@@ -34,6 +34,14 @@ export async function connectDatabase(): Promise<void> {
   });
   console.log('[db] Connected to MongoDB');
 
+  // Queries filter on `isTrashedInDrive: false` (an equality match keeps the compound sort indexes
+  // usable; `$ne: true` forces a blocking in-memory sort over every index key). Backfill legacy
+  // documents that predate the field so they are not hidden by the equality match.
+  void mongoose.connection
+    .collection('mediafiles')
+    .updateMany({ isTrashedInDrive: { $exists: false } }, { $set: { isTrashedInDrive: false } })
+    .catch((err: Error) => console.warn('[db] isTrashedInDrive backfill warning:', err.message));
+
   // Ensure compound indexes exist in production without dropping custom indexes
   if (env.NODE_ENV === 'production') {
     void Promise.all(

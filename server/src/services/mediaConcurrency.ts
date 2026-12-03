@@ -32,6 +32,38 @@ export async function runWithMediaSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
+const MAX_THUMB_SLOTS = env.NODE_ENV === 'production' ? 4 : 6;
+let activeThumbSlots = 0;
+const thumbWaitQueue: Array<() => void> = [];
+
+/**
+ * Bounds concurrent cold thumbnail generation (Drive CDN fetch + small WebP encode). Without a
+ * bound, a first-time scroll over a wiped cache fired hundreds of simultaneous Drive requests.
+ * Returns null without running the task when `isAborted()` is true once a slot is acquired, so
+ * tiles the user already scrolled past cost nothing.
+ */
+export async function runWithThumbSlot<T>(
+  task: () => Promise<T>,
+  isAborted: () => boolean = () => false,
+): Promise<T | null> {
+  if (activeThumbSlots >= MAX_THUMB_SLOTS) {
+    await new Promise<void>((resolve) => {
+      thumbWaitQueue.push(resolve);
+    });
+  } else {
+    activeThumbSlots += 1;
+  }
+  // When woken from the queue the releasing task handed its slot over (count unchanged).
+  try {
+    if (isAborted()) return null;
+    return await task();
+  } finally {
+    const next = thumbWaitQueue.shift();
+    if (next) next();
+    else activeThumbSlots -= 1;
+  }
+}
+
 function looksLikeHeifOrHeic(buf: Buffer): boolean {
   if (buf.length < 12) return false;
   if (buf.subarray(4, 8).toString('ascii') !== 'ftyp') return false;

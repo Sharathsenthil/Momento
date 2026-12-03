@@ -1,7 +1,11 @@
 const SHELL_CACHE = 'momento-shell-v1';
 const ASSET_CACHE = 'momento-assets-v1';
 const THUMB_CACHE = 'momento-thumbs-v1';
-const MAX_THUMB_CACHE_ENTRIES = 400;
+// ~25 KB per WebP thumbnail: 2,500 entries is roughly 60 MB, enough to hold a 4,000-photo library's
+// recently browsed range without exceeding iOS Safari PWA storage comfort.
+const MAX_THUMB_CACHE_ENTRIES = 2500;
+const TRIM_EVERY_N_PUTS = 50;
+let putsSinceTrim = 0;
 
 const SHELL_URLS = [
   '/',
@@ -61,15 +65,25 @@ self.addEventListener('fetch', (event) => {
   // Never intercept video/HD content (preserves Safari 206 byte-range streaming) or non-thumbnail APIs
   if (url.pathname.startsWith('/api/')) {
     if (/^\/api\/media\/[^/]+\/thumbnail$/.test(url.pathname)) {
+      // Canonical key = pathname only, so a retry (?r=n) is stored and later found under the same
+      // key as the normal /thumbnail request instead of missing the cache on the next session.
+      const cacheKey = new Request(url.origin + url.pathname);
       event.respondWith(
         caches.open(THUMB_CACHE).then(async (cache) => {
-          const cached = await cache.match(req);
+          const cached = await cache.match(cacheKey);
           if (cached) return cached;
           const res = await fetch(req);
           if (res.ok && res.status === 200) {
             void cache
-              .put(req, res.clone())
-              .then(() => trimCache(THUMB_CACHE, MAX_THUMB_CACHE_ENTRIES))
+              .put(cacheKey, res.clone())
+              .then(() => {
+                // cache.keys() is O(n); trim in batches instead of after every single put
+                putsSinceTrim += 1;
+                if (putsSinceTrim >= TRIM_EVERY_N_PUTS) {
+                  putsSinceTrim = 0;
+                  return trimCache(THUMB_CACHE, MAX_THUMB_CACHE_ENTRIES);
+                }
+              })
               .catch(() => undefined);
           }
           return res;

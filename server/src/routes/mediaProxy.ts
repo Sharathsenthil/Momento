@@ -10,8 +10,12 @@ import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
 import { GoogleAccount } from '../models/GoogleAccount.js';
 import { MediaFile } from '../models/MediaFile.js';
-import { getDriveClientForAccount, withRetry } from '../services/driveClient.js';
-import { convertImageToWebpFile, runWithMediaSlot } from '../services/mediaConcurrency.js';
+import { getCachedDriveClient, getDriveClientForAccount, withRetry } from '../services/driveClient.js';
+import {
+  convertImageToWebpFile,
+  runWithMediaSlot,
+  runWithThumbSlot,
+} from '../services/mediaConcurrency.js';
 import { transcodeVideoForBrowser } from '../services/metadataExtractor.js';
 import { canUserAccessMedia } from '../services/spaceAccess.js';
 
@@ -209,6 +213,12 @@ async function persistPreviewBufferAsWebp(
     await atomicWriteRawWebp(buf, targetPath);
     return true;
   }
+  // Tiny grid thumbnails are already bounded by the thumbnail slot; do not queue them behind
+  // multi-minute video transcodes holding the heavy media slot.
+  if (maxSize <= 480 && buf.length <= 1_500_000) {
+    await atomicConvertToWebp(buf, targetPath, maxSize, quality);
+    return true;
+  }
   await runWithMediaSlot(() => atomicConvertToWebp(buf, targetPath, maxSize, quality));
   return true;
 }
@@ -251,73 +261,81 @@ router.get('/:id/thumbnail', async (req, res, next) => {
       }
     }
 
-    const account = await GoogleAccount.findOne({
-      _id: media.googleAccountId,
-      userId: media.userId,
-    });
-    if (!account) {
-      throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
-    }
-
-    const { drive, oauth2Client } = await getDriveClientForAccount(account);
-
-    const driveThumb = await fetchSizedDriveThumbnail({
-      media,
-      drive,
-      oauth2Client,
-      size: 480,
+    let aborted = false;
+    res.on('close', () => {
+      if (!res.writableFinished) aborted = true;
     });
 
-    if (driveThumb) {
-      const wrote = await runDeduplicatedCacheTask(`thumb:${String(media._id)}`, async () => {
-        try {
-          return await persistPreviewBufferAsWebp(driveThumb.buffer, expectedThumbPath, 480, 80);
-        } catch {
-          return false;
-        }
-      });
-      if (wrote) {
-        res.setHeader('Content-Type', 'image/webp');
-        res.setHeader('Cache-Control', 'private, max-age=86400');
-        res.sendFile(expectedThumbPath);
-        return;
+    const generated = await runWithThumbSlot(async () => {
+      const client = await getCachedDriveClient(media.googleAccountId, media.userId);
+      if (!client) {
+        throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
       }
-      res.setHeader('Content-Type', driveThumb.contentType);
+      const { drive, oauth2Client } = client;
+
+      const driveThumb = await fetchSizedDriveThumbnail({
+        media,
+        drive,
+        oauth2Client,
+        size: 480,
+      });
+
+      if (driveThumb) {
+        const wrote = await runDeduplicatedCacheTask(`thumb:${String(media._id)}`, async () => {
+          try {
+            return await persistPreviewBufferAsWebp(driveThumb.buffer, expectedThumbPath, 480, 80);
+          } catch {
+            return false;
+          }
+        });
+        return wrote
+          ? ({ kind: 'file' } as const)
+          : ({ kind: 'buffer', buffer: driveThumb.buffer, contentType: driveThumb.contentType } as const);
+      }
+
+      // Last resort for images: stream from Drive to temp file under bounded concurrency
+      if (media.mediaType === 'image') {
+        const wrote = await runDeduplicatedCacheTask(`thumb-raw:${String(media._id)}`, async () => {
+          if (aborted) return false;
+          return runWithMediaSlot(async () => {
+            const tempSrc = path.resolve(
+              env.TEMP_MEDIA_DIR,
+              ownerUserId,
+              `thumb-${String(media._id)}-${Date.now()}.tmp`,
+            );
+            try {
+              await streamDriveFileToTemp(drive, media.driveFileId, tempSrc);
+              await atomicConvertToWebp(tempSrc, expectedThumbPath, 480, 80);
+              return true;
+            } catch {
+              return false;
+            } finally {
+              await fsp.rm(tempSrc, { force: true }).catch(() => undefined);
+            }
+          });
+        });
+        if (wrote) return { kind: 'file' } as const;
+      }
+      return { kind: 'none' } as const;
+    }, () => aborted);
+
+    // Client disconnected (tile scrolled out of view) before generation started
+    if (generated === null || aborted) return;
+
+    if (generated.kind === 'file') {
+      res.setHeader('Content-Type', 'image/webp');
+      res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
+      res.sendFile(expectedThumbPath);
+      return;
+    }
+    if (generated.kind === 'buffer') {
+      res.setHeader('Content-Type', generated.contentType);
       res.setHeader('Cache-Control', 'private, max-age=3600');
-      res.send(driveThumb.buffer);
+      res.send(generated.buffer);
       return;
     }
 
-    // Last resort for images: stream from Drive to temp file under bounded concurrency
-    if (media.mediaType === 'image') {
-      const wrote = await runDeduplicatedCacheTask(`thumb-raw:${String(media._id)}`, async () => {
-        if (res.destroyed || req.destroyed) return false;
-        return runWithMediaSlot(async () => {
-          const tempSrc = path.resolve(
-            env.TEMP_MEDIA_DIR,
-            ownerUserId,
-            `thumb-${String(media._id)}-${Date.now()}.tmp`,
-          );
-          try {
-            await streamDriveFileToTemp(drive, media.driveFileId, tempSrc);
-            await atomicConvertToWebp(tempSrc, expectedThumbPath, 480, 80);
-            return true;
-          } catch {
-            return false;
-          } finally {
-            await fsp.rm(tempSrc, { force: true }).catch(() => undefined);
-          }
-        });
-      });
-
-      if (wrote) {
-        res.setHeader('Content-Type', 'image/webp');
-        res.setHeader('Cache-Control', 'private, max-age=86400');
-        res.sendFile(expectedThumbPath);
-        return;
-      }
-    }
-
+    res.setHeader('Cache-Control', 'no-store');
     res.status(404).json({ error: { code: 'THUMBNAIL_UNAVAILABLE', message: 'Thumbnail unavailable' } });
   } catch (err) {
     next(err);

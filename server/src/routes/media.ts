@@ -57,6 +57,34 @@ function serializeMedia(
   };
 }
 
+type YearMonthRow = { _id: { year: number; month: number }; count: number };
+const NAV_CACHE_TTL_MS = 60_000;
+const NAV_CACHE_MAX = 100;
+const navCache = new Map<string, { expires: number; rows: Promise<YearMonthRow[]> }>();
+
+// The year/month jump rail depends only on the user/space scope (not on search filters), so
+// repeated first-page loads (filter changes, route switches) reuse one aggregation for a minute.
+function getYearMonthCounts(baseFilter: FilterQuery<IMediaFile>): Promise<YearMonthRow[]> {
+  const key = JSON.stringify(baseFilter);
+  const hit = navCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.rows;
+
+  const rows = MediaFile.aggregate<YearMonthRow>([
+    { $match: baseFilter },
+    {
+      $group: {
+        _id: { year: { $year: '$captureDate' }, month: { $month: '$captureDate' } },
+        count: { $sum: 1 },
+      },
+    },
+    { $sort: { '_id.year': -1, '_id.month': -1 } },
+  ]);
+  if (navCache.size >= NAV_CACHE_MAX) navCache.clear();
+  navCache.set(key, { expires: Date.now() + NAV_CACHE_TTL_MS, rows });
+  rows.catch(() => navCache.delete(key));
+  return rows;
+}
+
 async function getUserContextMaps(userId: string, spaceId?: string) {
   const userObjId = new mongoose.Types.ObjectId(userId);
   const [favorites, scope] = await Promise.all([
@@ -143,21 +171,7 @@ router.get('/timeline', async (req, res, next) => {
     const [rawItems, totalCount, yearMonthAgg] = await Promise.all([
       findQuery.lean(),
       isFirstFetch ? MediaFile.countDocuments(filter) : Promise.resolve(undefined),
-      isFirstFetch
-        ? MediaFile.aggregate([
-            { $match: baseFilter },
-            {
-              $group: {
-                _id: {
-                  year: { $year: '$captureDate' },
-                  month: { $month: '$captureDate' },
-                },
-                count: { $sum: 1 },
-              },
-            },
-            { $sort: { '_id.year': -1, '_id.month': -1 } },
-          ])
-        : Promise.resolve(undefined),
+      isFirstFetch ? getYearMonthCounts(baseFilter) : Promise.resolve(undefined),
     ]);
 
     const hasMore = rawItems.length > limit;
@@ -173,7 +187,7 @@ router.get('/timeline', async (req, res, next) => {
     let timelineNav: { year: number; total: number; months: { month: number; count: number }[] }[] | undefined;
     if (yearMonthAgg) {
       const yearsMap = new Map<number, { month: number; count: number }[]>();
-      for (const row of yearMonthAgg as { _id: { year: number; month: number }; count: number }[]) {
+      for (const row of yearMonthAgg) {
         const list = yearsMap.get(row._id.year) || [];
         list.push({ month: row._id.month, count: row.count });
         yearsMap.set(row._id.year, list);

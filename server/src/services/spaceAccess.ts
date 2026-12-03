@@ -45,7 +45,7 @@ export async function resolveMediaScope(
       .select('_id displayLabel')
       .lean();
     return {
-      baseFilter: { userId: userObjId, isTrashedInDrive: { $ne: true } },
+      baseFilter: { userId: userObjId, isTrashedInDrive: false },
       folderNameMap: new Map(folders.map((f) => [String(f._id), f.displayLabel])),
     };
   }
@@ -59,7 +59,7 @@ export async function resolveMediaScope(
   return {
     baseFilter: {
       folderIds: { $in: spaceFolderIds },
-      isTrashedInDrive: { $ne: true },
+      isTrashedInDrive: false,
     },
     folderNameMap: new Map(spaceFolders.map((f) => [String(f._id), f.displayLabel])),
     spaceFolderIds,

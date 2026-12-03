@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
+import { invalidateDriveClient } from '../services/driveClient.js';
 import { Album } from '../models/Album.js';
 import { AlbumItem } from '../models/AlbumItem.js';
 import { Favorite } from '../models/Favorite.js';
@@ -127,7 +128,7 @@ router.get('/callback', async (req, res) => {
 
     const grantedScopes = tokens.scope ? tokens.scope.split(' ') : DRIVE_CONNECT_SCOPES;
 
-    await GoogleAccount.findOneAndUpdate(
+    const relinkedAccount = await GoogleAccount.findOneAndUpdate(
       { userId: decoded.userId, googleUserId: profile.id },
       {
         $set: {
@@ -145,6 +146,8 @@ router.get('/callback', async (req, res) => {
       },
       { upsert: true, new: true },
     );
+    // Drop any memoized Drive client so re-authorized credentials take effect immediately
+    if (relinkedAccount) invalidateDriveClient(relinkedAccount._id, decoded.userId);
 
     await recordAuditLog({
       userId: decoded.userId,
@@ -239,6 +242,7 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
     }
 
     await GoogleAccount.deleteOne({ _id: account._id, userId: req.user!.id });
+    invalidateDriveClient(account._id, req.user!.id);
 
     await recordAuditLog({
       userId: req.user!.id,

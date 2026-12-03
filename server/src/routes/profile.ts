@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
-import { clearAuthCookies, requireAuth } from '../middleware/auth.js';
+import { clearAuthCookies, clearAuthUserCache, requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { GoogleAccount } from '../models/GoogleAccount.js';
@@ -56,7 +56,7 @@ router.get('/', async (req, res, next) => {
       mongoose.connection.models.MediaFile
         ? mongoose.connection.models.MediaFile.countDocuments({
             userId: userObjId,
-            isTrashedInDrive: { $ne: true },
+            isTrashedInDrive: false,
           })
         : Promise.resolve(0),
     ]);
@@ -87,6 +87,7 @@ router.patch('/', async (req, res, next) => {
 
     if (data.displayName !== undefined) {
       user.displayName = data.displayName;
+      clearAuthUserCache(String(user._id));
     }
     if (data.avatarUrl !== undefined) {
       user.avatarUrl = data.avatarUrl || undefined;
@@ -171,6 +172,7 @@ router.delete('/', async (req, res, next) => {
     }
 
     await User.deleteOne({ _id: userId });
+    clearAuthUserCache(String(userId));
 
     // Remove user's local cached thumbnails
     const userThumbDir = path.resolve(env.THUMBNAIL_CACHE_DIR, String(userId));

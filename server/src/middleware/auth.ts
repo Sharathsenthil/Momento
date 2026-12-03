@@ -100,6 +100,17 @@ export function clearAuthCookies(res: Response): void {
   res.clearCookie(CSRF_COOKIE_NAME, { path: '/', httpOnly: false, secure: isProd, sameSite: 'lax' });
 }
 
+// Short-lived cache of verified users so a burst of thumbnail/API requests does not issue one
+// User.findById round trip each. A deleted account stays valid for at most USER_CACHE_TTL_MS.
+const USER_CACHE_TTL_MS = 30_000;
+const USER_CACHE_MAX = 500;
+const userCache = new Map<string, { expires: number; user: NonNullable<Request['user']> }>();
+
+export function clearAuthUserCache(userId?: string): void {
+  if (userId) userCache.delete(userId);
+  else userCache.clear();
+}
+
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const token = req.cookies?.[ACCESS_COOKIE_NAME] as string | undefined;
   if (!token) {
@@ -109,8 +120,16 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   try {
     const payload = verifyAccessToken(token);
+    const cached = userCache.get(payload.sub);
+    if (cached && cached.expires > Date.now()) {
+      req.user = cached.user;
+      next();
+      return;
+    }
+
     const user = await User.findById(payload.sub).select('_id email displayName').lean();
     if (!user) {
+      userCache.delete(payload.sub);
       res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Account not found' } });
       return;
     }
@@ -120,6 +139,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       email: user.email,
       displayName: user.displayName,
     };
+    if (userCache.size >= USER_CACHE_MAX) userCache.clear();
+    userCache.set(payload.sub, { expires: Date.now() + USER_CACHE_TTL_MS, user: req.user });
     next();
   } catch {
     res.status(401).json({ error: { code: 'TOKEN_INVALID', message: 'Session expired or invalid' } });
