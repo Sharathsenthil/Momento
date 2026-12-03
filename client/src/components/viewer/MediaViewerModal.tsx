@@ -48,6 +48,7 @@ export function MediaViewerModal({
   const [showViewerNewAlbum, setShowViewerNewAlbum] = useState(false);
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [currentHighResReady, setCurrentHighResReady] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const item = currentIndex !== null ? items[currentIndex] : undefined;
@@ -157,23 +158,25 @@ export function MediaViewerModal({
     setShowViewerNewAlbum(false);
     setMoreMenuOpen(false);
     setIsClosing(false);
-  }, [currentIndex]);
+    setCurrentHighResReady(item?.mediaType !== 'image');
+    if (item?.mediaType === 'image') {
+      const fallback = window.setTimeout(() => setCurrentHighResReady(true), 900);
+      return () => window.clearTimeout(fallback);
+    }
+  }, [currentIndex, item?.mediaType]);
 
-  // Preload & decode adjacent images so 3-panel swiping shows zero loading flicker
+  // Preload next-next neighbor only after current image has loaded so current HD loads first
   useEffect(() => {
-    if (currentIndex === null) return;
-    const neighborIndices = [currentIndex + 1, currentIndex + 2, currentIndex - 1];
-    for (const idx of neighborIndices) {
-      const neighbor = items[idx];
-      if (neighbor && neighbor.mediaType === 'image') {
-        const preloader = new Image();
-        preloader.src = `/api/media/${neighbor.id}/content?mode=view`;
-        if (typeof preloader.decode === 'function') {
-          preloader.decode().catch(() => undefined);
-        }
+    if (currentIndex === null || !currentHighResReady) return;
+    const neighbor = items[currentIndex + 2];
+    if (neighbor && neighbor.mediaType === 'image') {
+      const preloader = new Image();
+      preloader.src = `/api/media/${neighbor.id}/content?mode=view`;
+      if (typeof preloader.decode === 'function') {
+        preloader.decode().catch(() => undefined);
       }
     }
-  }, [currentIndex, items]);
+  }, [currentIndex, currentHighResReady, items]);
 
   // Prevent background page scrolling & iOS rubber-band overscroll while viewer is open
   useEffect(() => {
@@ -438,6 +441,7 @@ export function MediaViewerModal({
                     isCurrent={false}
                     showOriginalRes={false}
                     showInfo={showInfo}
+                    deferHighRes={!currentHighResReady}
                   />
                 </motion.div>
               )}
@@ -448,6 +452,7 @@ export function MediaViewerModal({
                   isCurrent
                   showOriginalRes={showOriginalRes}
                   showInfo={showInfo}
+                  onHighResLoaded={() => setCurrentHighResReady(true)}
                   zoomScale={zoomScale}
                   panX={panX}
                   panY={panY}
@@ -465,6 +470,7 @@ export function MediaViewerModal({
                     isCurrent={false}
                     showOriginalRes={false}
                     showInfo={showInfo}
+                    deferHighRes={!currentHighResReady}
                   />
                 </motion.div>
               )}

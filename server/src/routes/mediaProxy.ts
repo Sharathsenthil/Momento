@@ -66,6 +66,91 @@ async function runDeduplicatedCacheTask(
   return promise;
 }
 
+function buildSizedDriveThumbUrl(rawUrl: string, size: number): string {
+  if (/=s\d+[^/?#]*$/i.test(rawUrl)) {
+    return rawUrl.replace(/=s\d+[^/?#]*$/i, `=s${size}`);
+  }
+  if (/([?&])sz=w\d+/i.test(rawUrl)) {
+    return rawUrl.replace(/([?&])sz=w\d+/i, `$1sz=w${size}`);
+  }
+  return rawUrl;
+}
+
+async function fetchSizedDriveThumbnail(params: {
+  media: InstanceType<typeof MediaFile>;
+  drive: drive_v3.Drive;
+  oauth2Client: Awaited<ReturnType<typeof getDriveClientForAccount>>['oauth2Client'];
+  size: number;
+}): Promise<{ buffer: Buffer; contentType: string } | null> {
+  const { media, drive, oauth2Client, size } = params;
+  const tokenRes = await oauth2Client.getAccessToken();
+  const authHeaders: Record<string, string> = tokenRes.token
+    ? { Authorization: `Bearer ${tokenRes.token}` }
+    : {};
+
+  const tryFetch = async (baseLink: string): Promise<Response | null> => {
+    const sizedUrl = buildSizedDriveThumbUrl(baseLink, size);
+    const res = await fetch(sizedUrl, { headers: authHeaders }).catch(() => null);
+    if (res && res.ok) return res;
+    if (sizedUrl !== baseLink) {
+      const origRes = await fetch(baseLink, { headers: authHeaders }).catch(() => null);
+      if (origRes && origRes.ok) return origRes;
+    }
+    return null;
+  };
+
+  let res = media.driveThumbnailLink ? await tryFetch(media.driveThumbnailLink) : null;
+
+  if (!res) {
+    const metaRes = await withRetry(() =>
+      drive.files.get({
+        fileId: media.driveFileId,
+        fields: 'thumbnailLink',
+        supportsAllDrives: true,
+      }),
+    ).catch(() => null);
+    const freshLink = metaRes?.data?.thumbnailLink || undefined;
+    if (freshLink) {
+      if (freshLink !== media.driveThumbnailLink) {
+        await MediaFile.updateOne(
+          { _id: media._id },
+          { $set: { driveThumbnailLink: freshLink } },
+        ).catch(() => undefined);
+      }
+      res = await tryFetch(freshLink);
+    }
+  }
+
+  if (!res) return null;
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (buffer.length === 0) return null;
+  return {
+    buffer,
+    contentType: res.headers.get('content-type') || 'image/jpeg',
+  };
+}
+
+async function atomicWriteRawWebp(data: Buffer, targetPath: string): Promise<void> {
+  await fsp.mkdir(path.dirname(targetPath), { recursive: true });
+  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp.webp`;
+  await fsp.writeFile(tempPath, data);
+  await fsp.rename(tempPath, targetPath);
+}
+
+async function persistPreviewBufferAsWebp(
+  buf: Buffer,
+  targetPath: string,
+  maxSize: number,
+  quality: number,
+): Promise<boolean> {
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    await atomicWriteRawWebp(buf, targetPath);
+    return true;
+  }
+  await runWithMediaSlot(() => atomicConvertToWebp(buf, targetPath, maxSize, quality));
+  return true;
+}
+
 router.use(requireAuth);
 
 router.get('/:id/thumbnail', async (req, res, next) => {
@@ -114,42 +199,17 @@ router.get('/:id/thumbnail', async (req, res, next) => {
 
     const { drive, oauth2Client } = await getDriveClientForAccount(account);
 
-    const fetchSmallDriveThumb = async (url: string): Promise<Response> => {
-      const tokenRes = await oauth2Client.getAccessToken();
-      return fetch(url, {
-        headers: tokenRes.token ? { Authorization: `Bearer ${tokenRes.token}` } : {},
-      });
-    };
+    const driveThumb = await fetchSizedDriveThumbnail({
+      media,
+      drive,
+      oauth2Client,
+      size: 480,
+    });
 
-    let driveThumbRes: Response | null = media.driveThumbnailLink
-      ? await fetchSmallDriveThumb(media.driveThumbnailLink).catch(() => null)
-      : null;
-
-    // Refresh expired Drive thumbnailLink via lightweight metadata call before downloading full image
-    if (!driveThumbRes || !driveThumbRes.ok) {
-      const metaRes = await withRetry(() =>
-        drive.files.get({
-          fileId: media.driveFileId,
-          fields: 'thumbnailLink',
-          supportsAllDrives: true,
-        }),
-      ).catch(() => null);
-      const freshLink = metaRes?.data?.thumbnailLink || undefined;
-      if (freshLink && freshLink !== media.driveThumbnailLink) {
-        await MediaFile.updateOne(
-          { _id: media._id },
-          { $set: { driveThumbnailLink: freshLink } },
-        ).catch(() => undefined);
-        driveThumbRes = await fetchSmallDriveThumb(freshLink).catch(() => null);
-      }
-    }
-
-    if (driveThumbRes && driveThumbRes.ok) {
-      const buf = Buffer.from(await driveThumbRes.arrayBuffer());
+    if (driveThumb) {
       const wrote = await runDeduplicatedCacheTask(`thumb:${String(media._id)}`, async () => {
         try {
-          await runWithMediaSlot(() => atomicConvertToWebp(buf, expectedThumbPath, 480, 80));
-          return true;
+          return await persistPreviewBufferAsWebp(driveThumb.buffer, expectedThumbPath, 480, 80);
         } catch {
           return false;
         }
@@ -160,9 +220,9 @@ router.get('/:id/thumbnail', async (req, res, next) => {
         res.sendFile(expectedThumbPath);
         return;
       }
-      res.setHeader('Content-Type', driveThumbRes.headers.get('content-type') || 'image/jpeg');
+      res.setHeader('Content-Type', driveThumb.contentType);
       res.setHeader('Cache-Control', 'private, max-age=3600');
-      res.send(buf);
+      res.send(driveThumb.buffer);
       return;
     }
 
@@ -240,11 +300,40 @@ router.get('/:id/content', async (req, res, next) => {
       throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
     }
 
-    const { drive } = await getDriveClientForAccount(account);
+    const { drive, oauth2Client } = await getDriveClientForAccount(account);
     const rangeHeader = req.get('range');
     const isDownload = req.query.download === '1';
 
     if (isViewMode && media.mediaType === 'image') {
+      // Fast path: fetch pre-scaled 1600px image from Google Drive CDN (~200KB instead of 10-25MB original)
+      const cdnPreview = await fetchSizedDriveThumbnail({
+        media,
+        drive,
+        oauth2Client,
+        size: 1600,
+      });
+
+      if (cdnPreview) {
+        const wrote = await runDeduplicatedCacheTask(`view:${String(media._id)}`, async () => {
+          try {
+            return await persistPreviewBufferAsWebp(cdnPreview.buffer, previewPath, 1600, 85);
+          } catch {
+            return false;
+          }
+        });
+        if (wrote) {
+          res.setHeader('Content-Type', 'image/webp');
+          res.setHeader('Cache-Control', 'private, max-age=604800');
+          res.sendFile(previewPath);
+          return;
+        }
+        res.setHeader('Content-Type', cdnPreview.contentType);
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.send(cdnPreview.buffer);
+        return;
+      }
+
+      // Fallback when Drive CDN thumbnail is unavailable: stream original to disk and resize
       const wrote = await runDeduplicatedCacheTask(`view:${String(media._id)}`, async () => {
         if (res.destroyed || req.destroyed) return false;
         return runWithMediaSlot(async () => {

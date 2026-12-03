@@ -9,6 +9,8 @@ export function ViewerCarouselSlide({
   isCurrent,
   showOriginalRes,
   showInfo,
+  deferHighRes = false,
+  onHighResLoaded,
   zoomScale,
   panX,
   panY,
@@ -17,6 +19,8 @@ export function ViewerCarouselSlide({
   isCurrent: boolean;
   showOriginalRes: boolean;
   showInfo: boolean;
+  deferHighRes?: boolean;
+  onHighResLoaded?: () => void;
   zoomScale?: MotionValue<number>;
   panX?: MotionValue<number>;
   panY?: MotionValue<number>;
@@ -81,23 +85,29 @@ export function ViewerCarouselSlide({
           )}
         />
 
-        {/* High-res view / original image fades seamlessly over top */}
-        <img
-          key={contentUrl}
-          src={contentUrl}
-          alt={item.fileName}
-          draggable={false}
-          decoding="async"
-          onLoad={() => setLoadedUrl(contentUrl)}
-          className={cn(
-            'select-none transition-opacity duration-200',
-            isHighResLoaded ? 'opacity-100' : 'opacity-0 pointer-events-none',
-            showOriginalRes && isCurrent
-              ? 'absolute max-w-none max-h-none'
-              : 'absolute inset-0 m-auto max-h-full max-w-full object-contain',
-            showInfo && 'md:max-h-full',
-          )}
-        />
+        {/* High-res view / original image fades seamlessly over top (deferred on neighbors until current loads) */}
+        {!deferHighRes && (
+          <img
+            key={contentUrl}
+            src={contentUrl}
+            alt={item.fileName}
+            draggable={false}
+            decoding="async"
+            fetchPriority={isCurrent ? 'high' : 'low'}
+            onLoad={() => {
+              setLoadedUrl(contentUrl);
+              if (isCurrent) onHighResLoaded?.();
+            }}
+            className={cn(
+              'select-none transition-opacity duration-200',
+              isHighResLoaded ? 'opacity-100' : 'opacity-0 pointer-events-none',
+              showOriginalRes && isCurrent
+                ? 'absolute max-w-none max-h-none'
+                : 'absolute inset-0 m-auto max-h-full max-w-full object-contain',
+              showInfo && 'md:max-h-full',
+            )}
+          />
+        )}
       </motion.div>
 
       {isCurrent && !isHighResLoaded && (
