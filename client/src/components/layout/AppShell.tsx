@@ -146,9 +146,11 @@ export function AppShell() {
           onClick={() => setMobileMenuOpen(false)}
           className="flex items-center gap-3 px-2"
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#2a2438] text-white text-sm font-bold tracking-tight shadow-sm">
-            M.
-          </div>
+          <img
+            src={resolvedTheme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
+            alt="Momento"
+            className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-sm border border-border/50"
+          />
           <div className="min-w-0">
             <div className="text-base font-semibold tracking-tight leading-tight">Momento</div>
             <div className="text-xs text-muted-foreground truncate">Every moment, one place.</div>
@@ -429,7 +431,10 @@ export function AppShell() {
         </main>
 
         {/* Google Photos-style Mobile Bottom Tab Bar */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t bg-background/95 backdrop-blur flex items-center justify-around h-16 px-1">
+        <nav
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t bg-background/95 backdrop-blur flex items-center justify-around min-h-[4rem] px-1"
+        >
           {MOBILE_TABS.map((tab) => (
             <NavLink
               key={tab.to}

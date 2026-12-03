@@ -4,6 +4,7 @@ import { Loader2, Lock, Mail, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useTheme } from '@/context/ThemeContext';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -12,6 +13,7 @@ type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { resolvedTheme } = useTheme();
   const { loginMutation, registerMutation } = useAuth();
 
   const urlToken = searchParams.get('token') || '';
@@ -78,9 +80,11 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
     <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
       <Card className="w-full max-w-md border-border/80 shadow-lg">
         <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#2a2438] text-white text-lg font-bold tracking-tight shadow-sm">
-            M.
-          </div>
+          <img
+            src={resolvedTheme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
+            alt="Momento"
+            className="mx-auto h-14 w-14 rounded-2xl object-cover shadow-md border border-border/50"
+          />
           <CardTitle className="text-2xl font-semibold tracking-tight">Momento</CardTitle>
           <CardDescription>
             {mode === 'login' && 'Every moment, one place. Sign in to your private memories library'}
