@@ -147,6 +147,8 @@ export function MediaViewerModal({
   );
   const pullPreviewY = useTransform(sheetPullY, [-180, -8, 0], [0, 172, 220]);
   const pullPreviewOpacity = useTransform(sheetPullY, [-45, -6, 0], [1, 0.85, 0]);
+  // Hide adjacent Prev/Next panels during Hero open, drag-to-dismiss & close scaling
+  const neighborOpacity = useTransform(dismissScale, [0.995, 1], [0, 1]);
 
   // Reset per-photo transient UI state on slide change
   useEffect(() => {
@@ -415,7 +417,7 @@ export function MediaViewerModal({
               scale: dismissScale,
               willChange: 'transform',
             }}
-            className="relative w-full h-full"
+            className="relative w-full h-full overflow-hidden"
           >
             {/* Inner 3-panel swipe track (Prev | Current | Next) */}
             <motion.div
@@ -426,9 +428,9 @@ export function MediaViewerModal({
               className="relative w-full h-full"
             >
               {prevItem && (
-                <div
+                <motion.div
                   key={prevItem.id}
-                  style={{ transform: `translate3d(${-slideStride}px, 0, 0)` }}
+                  style={{ x: -slideStride, opacity: neighborOpacity }}
                   className="absolute inset-0"
                 >
                   <ViewerCarouselSlide
@@ -437,7 +439,7 @@ export function MediaViewerModal({
                     showOriginalRes={false}
                     showInfo={showInfo}
                   />
-                </div>
+                </motion.div>
               )}
 
               <div key={item.id} className="absolute inset-0">
@@ -453,9 +455,9 @@ export function MediaViewerModal({
               </div>
 
               {nextItem && (
-                <div
+                <motion.div
                   key={nextItem.id}
-                  style={{ transform: `translate3d(${slideStride}px, 0, 0)` }}
+                  style={{ x: slideStride, opacity: neighborOpacity }}
                   className="absolute inset-0"
                 >
                   <ViewerCarouselSlide
@@ -464,7 +466,7 @@ export function MediaViewerModal({
                     showOriginalRes={false}
                     showInfo={showInfo}
                   />
-                </div>
+                </motion.div>
               )}
             </motion.div>
           </motion.div>
