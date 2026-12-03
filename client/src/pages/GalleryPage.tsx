@@ -72,16 +72,16 @@ export function GalleryPage({
 
   const isSearchActive = Boolean(
     filters.q.trim() ||
-      filters.year ||
-      filters.month ||
-      filters.startDate ||
-      filters.endDate ||
-      filters.location.trim() ||
-      filters.cameraModel ||
-      filters.format ||
-      (filters.mediaType && view !== 'videos') ||
-      (filters.folderId && view !== 'folder') ||
-      (filters.favoritesOnly && view !== 'favorites'),
+    filters.year ||
+    filters.month ||
+    filters.startDate ||
+    filters.endDate ||
+    filters.location.trim() ||
+    filters.cameraModel ||
+    filters.format ||
+    (filters.mediaType && view !== 'videos') ||
+    (filters.folderId && view !== 'folder') ||
+    (filters.favoritesOnly && view !== 'favorites'),
   );
 
   const apiView = view === 'timeline' ? 'all' : view;
@@ -137,17 +137,17 @@ export function GalleryPage({
 
   const folderOptions: LinkedFolder[] = activeSpaceId
     ? (foldersQuery.data?.sharedFolders ?? []).map((sf) => ({
-        id: sf.id,
-        googleAccountId: '',
-        driveFolderId: '',
-        driveFolderName: sf.driveFolderName,
-        displayLabel: `${sf.displayLabel} (${sf.isMine ? 'You' : sf.ownerName})`,
-        syncEnabled: true,
-        syncStatus: sf.syncStatus as LinkedFolder['syncStatus'],
-        imageCount: sf.imageCount,
-        videoCount: sf.videoCount,
-        linkedAt: '',
-      }))
+      id: sf.id,
+      googleAccountId: '',
+      driveFolderId: '',
+      driveFolderName: sf.driveFolderName,
+      displayLabel: `${sf.displayLabel} (${sf.isMine ? 'You' : sf.ownerName})`,
+      syncEnabled: true,
+      syncStatus: sf.syncStatus as LinkedFolder['syncStatus'],
+      imageCount: sf.imageCount,
+      videoCount: sf.videoCount,
+      linkedAt: '',
+    }))
     : (foldersQuery.data?.folders ?? []);
 
   return (
