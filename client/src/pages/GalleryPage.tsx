@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderPlus, Images, Loader2 } from 'lucide-react';
+import { ArrowUpDown, FolderPlus, Images, Loader2, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import {
+  countActiveAdvancedFilters,
   DEFAULT_FILTERS,
   type FacetOptions,
   SearchFilterBar,
@@ -42,6 +43,7 @@ export function GalleryPage({
     favoritesOnly: view === 'favorites',
   }));
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
 
   useEffect(() => {
     const qParam = searchParams.get('q') || '';
@@ -150,18 +152,78 @@ export function GalleryPage({
     }))
     : (foldersQuery.data?.folders ?? []);
 
+  const activeAdvancedCount = countActiveAdvancedFilters({
+    ...filters,
+    mediaType: view === 'videos' ? '' : filters.mediaType,
+    folderId: view === 'folder' ? '' : filters.folderId,
+    favoritesOnly: view === 'favorites' ? false : filters.favoritesOnly,
+  });
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
             {title}
             {activeSpace ? ` · ${activeSpace.name}` : ''}
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {totalCount} {totalCount === 1 ? 'item' : 'items'}{' '}
-            {activeSpace ? `shared in ${activeSpace.name}` : 'indexed from Google Drive'}
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+            {totalCount} {totalCount === 1 ? 'item' : 'items'}
+            {activeSpace ? ` in ${activeSpace.name}` : ''}
           </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant={filtersExpanded || activeAdvancedCount > 0 ? 'secondary' : 'outline'}
+            size="sm"
+            className="rounded-full"
+            onClick={() => setFiltersExpanded((v) => !v)}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Filters</span>
+            {activeAdvancedCount > 0 && <span>({activeAdvancedCount})</span>}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+            onClick={() =>
+              setFilters((prev) => ({
+                ...prev,
+                sort: prev.sort === 'desc' ? 'asc' : 'desc',
+              }))
+            }
+          >
+            <ArrowUpDown className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">
+              {filters.sort === 'desc' ? 'Newest' : 'Oldest'}
+            </span>
+          </Button>
+
+          {activeAdvancedCount > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="rounded-full"
+              onClick={() =>
+                setFilters({
+                  ...DEFAULT_FILTERS,
+                  folderId: routeFolderId || '',
+                  mediaType: view === 'videos' ? 'video' : '',
+                  favoritesOnly: view === 'favorites',
+                  sort: filters.sort,
+                })
+              }
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Reset</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -170,6 +232,7 @@ export function GalleryPage({
         onChange={setFilters}
         facets={facetsQuery.data}
         folders={folderOptions}
+        expanded={filtersExpanded}
       />
 
       {mediaQuery.isLoading ? (

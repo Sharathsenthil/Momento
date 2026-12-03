@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar,
   Check,
+  ChevronDown,
   ChevronsUpDown,
   Clock,
   Cloud,
@@ -47,8 +48,6 @@ const NAV_SECTIONS = [
     title: 'Library',
     items: [
       { to: '/', label: 'Photos', icon: Images, end: true },
-      { to: '/timeline', label: 'Timeline', icon: Calendar },
-      { to: '/recent', label: 'Recently Added', icon: Clock },
       { to: '/favorites', label: 'Favorites', icon: Heart },
       { to: '/videos', label: 'Videos', icon: Film },
     ],
@@ -61,14 +60,19 @@ const NAV_SECTIONS = [
     ],
   },
   {
-    title: 'Drive & Sharing',
+    title: 'Shared & Drive',
     items: [
-      { to: '/spaces', label: 'Spaces & Collabs', icon: Users },
+      { to: '/spaces', label: 'Spaces', icon: Users },
       { to: '/folders', label: 'Folders', icon: Link2 },
-      { to: '/accounts', label: 'Connected Accounts', icon: Cloud },
-      { to: '/settings', label: 'Settings', icon: Settings },
     ],
   },
+];
+
+const ADVANCED_NAV_ITEMS = [
+  { to: '/timeline', label: 'Timeline', icon: Calendar },
+  { to: '/recent', label: 'Recently Added', icon: Clock },
+  { to: '/accounts', label: 'Connected Accounts', icon: Cloud },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 const MOBILE_TABS = [
@@ -84,9 +88,15 @@ export function AppShell() {
   const { spaces, activeSpace, activeSpaceId, setActiveSpaceId, pendingInvites } = useSpace();
   const { resolvedTheme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [searchText, setSearchText] = useState('');
+  const [showAdvancedNav, setShowAdvancedNav] = useState(false);
+  const [searchText, setSearchText] = useState(() => searchParams.get('q') || '');
+
+  useEffect(() => {
+    setSearchText(searchParams.get('q') || '');
+  }, [searchParams]);
 
   const syncStatusQuery = useQuery({
     queryKey: ['sync-status'],
@@ -96,14 +106,6 @@ export function AppShell() {
         activeJobs: { id: string; processedCount: number; totalDiscovered: number }[];
       }>('/api/sync/status'),
     refetchInterval: (query) => (query.state.data?.isSyncing ? 2500 : 30_000),
-  });
-
-  const triggerSyncMutation = useMutation({
-    mutationFn: () => apiFetch('/api/sync/trigger', { method: 'POST', body: JSON.stringify({}) }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['sync-status'] });
-      queryClient.invalidateQueries({ queryKey: ['folders'] });
-    },
   });
 
   const isSyncing = syncStatusQuery.data?.isSyncing ?? false;
@@ -271,21 +273,69 @@ export function AppShell() {
         </nav>
       </div>
 
-      {/* Library Stats Footer */}
-      <div className="mt-6 rounded-2xl border bg-muted/30 p-3.5 text-xs space-y-1.5">
-        <div className="font-semibold text-foreground">Library Summary</div>
-        <div className="text-muted-foreground flex justify-between">
-          <span>Google Accounts</span>
-          <span className="font-medium text-foreground">{stats?.connectedAccountsCount ?? 0}</span>
-        </div>
-        <div className="text-muted-foreground flex justify-between">
-          <span>Linked Folders</span>
-          <span className="font-medium text-foreground">{stats?.linkedFoldersCount ?? 0}</span>
-        </div>
-        <div className="text-muted-foreground flex justify-between">
-          <span>Indexed Media</span>
-          <span className="font-medium text-foreground">{stats?.indexedMediaCount ?? 0}</span>
-        </div>
+      {/* Collapsible More & Advanced Section */}
+      <div className="mt-6 pt-3 border-t space-y-2">
+        <button
+          type="button"
+          onClick={() => setShowAdvancedNav((prev) => !prev)}
+          aria-expanded={showAdvancedNav}
+          className="w-full flex items-center justify-between gap-2 rounded-full px-3.5 py-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+        >
+          <span>More &amp; Advanced</span>
+          <ChevronDown
+            className={cn(
+              'h-3.5 w-3.5 transition-transform duration-200',
+              showAdvancedNav && 'rotate-180',
+            )}
+          />
+        </button>
+
+        {showAdvancedNav && (
+          <div className="space-y-3">
+            <div className="space-y-1">
+              {ADVANCED_NAV_ITEMS.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center gap-3 rounded-full px-3.5 py-2 text-xs font-medium transition-colors',
+                      isActive
+                        ? 'bg-primary/12 text-primary dark:bg-primary/20 dark:text-primary'
+                        : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                    )
+                  }
+                >
+                  <item.icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </NavLink>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border bg-muted/30 p-3 text-xs space-y-1.5">
+              <div className="font-semibold text-foreground">Library Summary</div>
+              <div className="text-muted-foreground flex justify-between">
+                <span>Google Accounts</span>
+                <span className="font-medium text-foreground">
+                  {stats?.connectedAccountsCount ?? 0}
+                </span>
+              </div>
+              <div className="text-muted-foreground flex justify-between">
+                <span>Linked Folders</span>
+                <span className="font-medium text-foreground">
+                  {stats?.linkedFoldersCount ?? 0}
+                </span>
+              </div>
+              <div className="text-muted-foreground flex justify-between">
+                <span>Indexed Media</span>
+                <span className="font-medium text-foreground">
+                  {stats?.indexedMediaCount ?? 0}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -342,24 +392,39 @@ export function AppShell() {
               <Input
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Search photos, places, cameras, years..."
-                className="h-10 pl-10 rounded-full bg-muted/50 border-transparent focus-visible:border-input"
+                placeholder="Search photos, places, cameras..."
+                className={cn(
+                  'h-10 pl-10 rounded-full bg-muted/50 border-transparent focus-visible:border-input',
+                  searchText && 'pr-9',
+                )}
               />
+              {searchText && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearchText('');
+                    navigate('/');
+                  }}
+                  className="absolute right-3 top-2.5 rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </form>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground rounded-full px-3"
-              disabled={triggerSyncMutation.isPending}
-              onClick={() => triggerSyncMutation.mutate()}
-              title="Trigger incremental Google Drive sync"
-            >
-              <RefreshCw className={cn('h-4 w-4', isSyncing && 'animate-spin text-primary')} />
-              <span className="hidden md:inline">{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
-            </Button>
+            {isSyncing && (
+              <Link
+                to="/folders"
+                className="inline-flex items-center gap-1.5 rounded-full border bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                title="Sync in progress — view details in Folders"
+              >
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                <span className="hidden sm:inline">Syncing</span>
+              </Link>
+            )}
 
             <Button
               variant="ghost"

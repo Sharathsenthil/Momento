@@ -1,6 +1,3 @@
-import { useState } from 'react';
-import { Filter, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import type { LinkedFolder } from '@/types';
@@ -43,83 +40,54 @@ export interface FacetOptions {
   formats: string[];
 }
 
-export function SearchFilterBar({
-  filters,
-  onChange,
-  facets,
-  folders,
-}: {
-  filters: SearchFilters;
-  onChange: (next: SearchFilters) => void;
-  facets?: FacetOptions;
-  folders: LinkedFolder[];
-}) {
-  const [expanded, setExpanded] = useState(false);
-
-  const activeCount = [
+export function countActiveAdvancedFilters(filters: SearchFilters): number {
+  return [
+    filters.q.trim(),
     filters.year,
     filters.month,
     filters.startDate,
     filters.endDate,
-    filters.location,
+    filters.location.trim(),
     filters.cameraModel,
     filters.format,
     filters.mediaType,
     filters.folderId,
     filters.favoritesOnly ? 'fav' : '',
   ].filter(Boolean).length;
+}
+
+export function SearchFilterBar({
+  filters,
+  onChange,
+  facets,
+  folders,
+  expanded,
+}: {
+  filters: SearchFilters;
+  onChange: (next: SearchFilters) => void;
+  facets?: FacetOptions;
+  folders: LinkedFolder[];
+  expanded: boolean;
+}) {
+  if (!expanded) {
+    return null;
+  }
 
   return (
-    <div className="space-y-3 rounded-xl border bg-card/60 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+    <div className="rounded-2xl border bg-card/70 p-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+        <div className="space-y-1">
+          <label className="text-muted-foreground font-medium">Keyword / Filename</label>
           <Input
             value={filters.q}
             onChange={(e) => onChange({ ...filters, q: e.target.value })}
-            placeholder="Filter by filename, camera, city, country..."
-            className="h-9 max-w-sm"
+            placeholder="Filename, city, camera..."
+            className="h-9"
           />
-          <Button
-            type="button"
-            variant={expanded || activeCount > 0 ? 'secondary' : 'outline'}
-            size="sm"
-            onClick={() => setExpanded((v) => !v)}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            Filters {activeCount > 0 && `(${activeCount})`}
-          </Button>
-          {activeCount > 0 && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onChange({ ...DEFAULT_FILTERS, sort: filters.sort })}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset
-            </Button>
-          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              onChange({ ...filters, sort: filters.sort === 'desc' ? 'asc' : 'desc' })
-            }
-          >
-            <Filter className="h-3.5 w-3.5" />
-            {filters.sort === 'desc' ? 'Newest First' : 'Oldest First'}
-          </Button>
-        </div>
-      </div>
-
-      {expanded && (
-        <div className="grid gap-3 pt-2 border-t sm:grid-cols-2 lg:grid-cols-4 text-xs">
-          <div className="space-y-1">
-            <label className="text-muted-foreground font-medium">Year</label>
+        <div className="space-y-1">
+          <label className="text-muted-foreground font-medium">Year</label>
             <select
               className="h-9 w-full rounded-lg border bg-background px-2.5 text-sm"
               value={filters.year}
@@ -245,8 +213,7 @@ export function SearchFilterBar({
             />
             <span className="text-sm">Favorites only</span>
           </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }
