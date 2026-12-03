@@ -408,14 +408,13 @@ export async function transcodeVideoForBrowser(
   const canCopyVideo = videoCodec === 'h264' && (!pixFmt || pixFmt === 'yuv420p' || pixFmt === 'yuvj420p');
   const canCopyAudio = !hasAudio || audioCodec === 'aac';
 
-  try {
+  const runAttempt = async (includeAudio: boolean): Promise<void> => {
     await new Promise<void>((resolve, reject) => {
       const cmd = ffmpeg(sourcePath).inputOptions(['-threads', '1']);
       const outOpts: string[] = [
         '-map',
         '0:v:0',
-        '-map',
-        '0:a:0?',
+        ...(includeAudio && hasAudio ? ['-map', '0:a:0?'] : ['-an']),
         '-movflags',
         '+faststart',
         '-max_muxing_queue_size',
@@ -429,7 +428,7 @@ export async function transcodeVideoForBrowser(
           '-threads',
           '1',
           '-vf',
-          "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'",
+          "scale='if(gt(iw,ih),trunc(min(1280,iw)/2)*2,-2)':'if(gt(iw,ih),-2,trunc(min(1280,ih)/2)*2)'",
           '-c:v',
           'libx264',
           '-preset',
@@ -441,7 +440,7 @@ export async function transcodeVideoForBrowser(
         );
       }
 
-      if (hasAudio) {
+      if (includeAudio && hasAudio) {
         if (canCopyAudio) {
           outOpts.push('-c:a', 'copy');
         } else {
@@ -455,6 +454,17 @@ export async function transcodeVideoForBrowser(
         .on('error', (err) => reject(err))
         .save(tempOut);
     });
+  };
+
+  try {
+    try {
+      await runAttempt(true);
+    } catch (firstErr) {
+      await fs.rm(tempOut, { force: true }).catch(() => undefined);
+      if (!hasAudio) throw firstErr;
+      // Fallback for iPhone Spatial Audio (apac) or other audio codecs FFmpeg cannot decode
+      await runAttempt(false);
+    }
 
     await fs.rename(tempOut, outputPath);
   } catch (err) {

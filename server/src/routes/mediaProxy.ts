@@ -17,6 +17,52 @@ import { canUserAccessMedia } from '../services/spaceAccess.js';
 
 const router = Router();
 const inflightCacheWrites = new Map<string, Promise<boolean>>();
+const compatVideoErrors = new Map<string, string>();
+
+function getCompatVideoPath(userId: unknown, mediaId: unknown): string {
+  return path.resolve(
+    env.THUMBNAIL_CACHE_DIR,
+    String(userId),
+    'videos',
+    `${String(mediaId)}.mp4`,
+  );
+}
+
+function startCompatVideoTranscode(params: {
+  media: InstanceType<typeof MediaFile>;
+  drive: drive_v3.Drive;
+  compatVideoPath: string;
+}): Promise<boolean> {
+  const { media, drive, compatVideoPath } = params;
+  const key = `video-compat:${String(media._id)}`;
+  const existing = inflightCacheWrites.get(key);
+  if (existing) return existing;
+
+  compatVideoErrors.delete(String(media._id));
+  const safeExt = (media.fileExtension || 'mp4').replace(/[^a-z0-9]/gi, '') || 'mp4';
+
+  return runDeduplicatedCacheTask(key, () =>
+    runWithMediaSlot(async () => {
+      const tempSrc = path.resolve(
+        env.TEMP_MEDIA_DIR,
+        String(media.userId),
+        `video-${String(media._id)}-${Date.now()}.${safeExt}`,
+      );
+      try {
+        await streamDriveFileToTemp(drive, media.driveFileId, tempSrc);
+        await transcodeVideoForBrowser(tempSrc, compatVideoPath);
+        return true;
+      } catch (err) {
+        const msg = (err as Error)?.message || 'Video transcoding failed';
+        console.error(`[mediaProxy] compat video failed for ${String(media._id)}:`, msg);
+        compatVideoErrors.set(String(media._id), msg);
+        return false;
+      } finally {
+        await fsp.rm(tempSrc, { force: true }).catch(() => undefined);
+      }
+    }),
+  );
+}
 
 async function atomicConvertToWebp(
   source: string | Buffer,
@@ -261,6 +307,56 @@ router.get('/:id/thumbnail', async (req, res, next) => {
   }
 });
 
+router.get('/:id/compat-status', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
+    }
+    const media = await MediaFile.findById(req.params.id);
+    if (!media || media.mediaType !== 'video' || !(await canUserAccessMedia(req.user!.id, media))) {
+      throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
+    }
+
+    const compatVideoPath = getCompatVideoPath(media.userId, media._id);
+    try {
+      await fsp.access(compatVideoPath);
+      res.json({ status: 'ready' });
+      return;
+    } catch {
+      // Not cached yet
+    }
+
+    const mediaIdStr = String(media._id);
+    const key = `video-compat:${mediaIdStr}`;
+
+    if (inflightCacheWrites.has(key)) {
+      res.json({ status: 'processing' });
+      return;
+    }
+
+    const lastError = compatVideoErrors.get(mediaIdStr);
+    if (lastError) {
+      compatVideoErrors.delete(mediaIdStr);
+      res.json({ status: 'failed', error: lastError });
+      return;
+    }
+
+    const account = await GoogleAccount.findOne({
+      _id: media.googleAccountId,
+      userId: media.userId,
+    });
+    if (!account) {
+      throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
+    }
+
+    const { drive } = await getDriveClientForAccount(account);
+    void startCompatVideoTranscode({ media, drive, compatVideoPath });
+    res.json({ status: 'processing' });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/:id/content', async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -279,12 +375,7 @@ router.get('/:id/content', async (req, res, next) => {
       'previews',
       `${String(media._id)}.webp`,
     );
-    const compatVideoPath = path.resolve(
-      env.THUMBNAIL_CACHE_DIR,
-      String(media.userId),
-      'videos',
-      `${String(media._id)}.mp4`,
-    );
+    const compatVideoPath = getCompatVideoPath(media.userId, media._id);
 
     if (isViewMode && media.mediaType === 'image') {
       try {
@@ -382,33 +473,20 @@ router.get('/:id/content', async (req, res, next) => {
     }
 
     if (isCompatVideo && media.mediaType === 'video') {
-      const wrote = await runDeduplicatedCacheTask(`video-compat:${String(media._id)}`, async () => {
-        if (res.destroyed || req.destroyed) return false;
-        return runWithMediaSlot(async () => {
-          const tempSrc = path.resolve(
-            env.TEMP_MEDIA_DIR,
-            String(media.userId),
-            `video-${String(media._id)}-${Date.now()}.tmp`,
-          );
-          try {
-            await streamDriveFileToTemp(drive, media.driveFileId, tempSrc);
-            await transcodeVideoForBrowser(tempSrc, compatVideoPath);
-            return true;
-          } catch {
-            return false;
-          } finally {
-            await fsp.rm(tempSrc, { force: true }).catch(() => undefined);
-          }
-        });
-      });
-
+      const wrote = await startCompatVideoTranscode({ media, drive, compatVideoPath });
       if (wrote) {
         res.setHeader('Content-Type', 'video/mp4');
         res.setHeader('Cache-Control', 'private, max-age=604800');
         res.sendFile(compatVideoPath);
         return;
       }
-      // Fall through to direct stream proxy if transcode failed
+      res.status(422).json({
+        error: {
+          code: 'VIDEO_TRANSCODE_FAILED',
+          message: 'Unable to convert video for browser playback',
+        },
+      });
+      return;
     }
 
     const driveRes = await withRetry(() =>
