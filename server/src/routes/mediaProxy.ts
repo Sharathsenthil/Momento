@@ -2,6 +2,7 @@ import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import { Router } from 'express';
+import sharp from 'sharp';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
@@ -24,18 +25,28 @@ router.get('/:id/thumbnail', async (req, res, next) => {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
 
-    const thumbPath = media.thumbnailPath
-      ? path.resolve(media.thumbnailPath)
-      : path.resolve(env.THUMBNAIL_CACHE_DIR, req.user!.id, `${String(media._id)}.webp`);
+    const expectedThumbPath = path.resolve(
+      env.THUMBNAIL_CACHE_DIR,
+      req.user!.id,
+      `${String(media._id)}.webp`,
+    );
+    const candidatePaths = Array.from(
+      new Set([
+        expectedThumbPath,
+        ...(media.thumbnailPath ? [path.resolve(media.thumbnailPath)] : []),
+      ]),
+    );
 
-    try {
-      await fsp.access(thumbPath);
-      res.setHeader('Content-Type', 'image/webp');
-      res.setHeader('Cache-Control', 'private, max-age=86400');
-      fs.createReadStream(thumbPath).pipe(res);
-      return;
-    } catch {
-      // Cache miss: try Drive thumbnailLink proxy if available
+    for (const candidate of candidatePaths) {
+      try {
+        await fsp.access(candidate);
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        fs.createReadStream(candidate).pipe(res);
+        return;
+      } catch {
+        // Check next candidate
+      }
     }
 
     const account = await GoogleAccount.findOne({
@@ -55,25 +66,55 @@ router.get('/:id/thumbnail', async (req, res, next) => {
       });
       if (driveThumbRes.ok) {
         const buf = Buffer.from(await driveThumbRes.arrayBuffer());
-        res.setHeader('Content-Type', driveThumbRes.headers.get('content-type') || 'image/jpeg');
-        res.setHeader('Cache-Control', 'private, max-age=3600');
-        res.send(buf);
-        return;
+        // Persist resized WebP thumbnail to local cache on cache miss
+        try {
+          const webpBuf = await sharp(buf, { failOn: 'none' })
+            .rotate()
+            .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 80 })
+            .toBuffer();
+          await fsp.mkdir(path.dirname(expectedThumbPath), { recursive: true });
+          await fsp.writeFile(expectedThumbPath, webpBuf);
+          res.setHeader('Content-Type', 'image/webp');
+          res.setHeader('Cache-Control', 'private, max-age=86400');
+          res.send(webpBuf);
+          return;
+        } catch {
+          res.setHeader('Content-Type', driveThumbRes.headers.get('content-type') || 'image/jpeg');
+          res.setHeader('Cache-Control', 'private, max-age=3600');
+          res.send(buf);
+          return;
+        }
       }
     }
 
-    // Last resort for images: stream from Drive
+    // Last resort for images: stream from Drive and populate thumbnail cache
     if (media.mediaType === 'image') {
-      const driveStream = await withRetry(() =>
+      const driveRes = await withRetry(() =>
         drive.files.get(
           { fileId: media.driveFileId, alt: 'media', supportsAllDrives: true },
-          { responseType: 'stream' },
+          { responseType: 'arraybuffer' },
         ),
       );
-      res.setHeader('Content-Type', media.mimeType || 'image/jpeg');
-      res.setHeader('Cache-Control', 'private, max-age=3600');
-      (driveStream.data as NodeJS.ReadableStream).pipe(res);
-      return;
+      const rawBuf = Buffer.from(driveRes.data as ArrayBuffer);
+      try {
+        const webpBuf = await sharp(rawBuf, { failOn: 'none' })
+          .rotate()
+          .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 80 })
+          .toBuffer();
+        await fsp.mkdir(path.dirname(expectedThumbPath), { recursive: true });
+        await fsp.writeFile(expectedThumbPath, webpBuf);
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.send(webpBuf);
+        return;
+      } catch {
+        res.setHeader('Content-Type', media.mimeType || 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.send(rawBuf);
+        return;
+      }
     }
 
     res.status(404).json({ error: { code: 'THUMBNAIL_UNAVAILABLE', message: 'Thumbnail unavailable' } });

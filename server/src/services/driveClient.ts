@@ -30,10 +30,22 @@ export async function getDriveClientForAccount(
     throw new AppError(403, 'ACCOUNT_REVOKED', 'Google account connection was revoked. Reauthorize to continue.');
   }
 
-  const refreshToken = decryptToken(account.encryptedRefreshToken);
-  const accessToken = account.encryptedAccessToken
-    ? decryptToken(account.encryptedAccessToken)
-    : undefined;
+  let refreshToken: string;
+  let accessToken: string | undefined;
+  try {
+    refreshToken = decryptToken(account.encryptedRefreshToken);
+    accessToken = account.encryptedAccessToken
+      ? decryptToken(account.encryptedAccessToken)
+      : undefined;
+  } catch {
+    account.status = 'expired';
+    await account.save().catch(() => undefined);
+    throw new AppError(
+      401,
+      'GOOGLE_REAUTH_REQUIRED',
+      `Stored credentials for ${account.email} could not be decrypted. Please reauthorize this Google account.`,
+    );
+  }
 
   const oauth2Client = createDriveOAuthClient();
   oauth2Client.setCredentials({
