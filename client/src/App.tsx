@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
@@ -7,15 +7,34 @@ import { LockProvider, useAppLock } from '@/context/LockContext';
 import { SpaceProvider } from '@/context/SpaceContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { useAuth } from '@/hooks/useAuth';
-import { AlbumDetailPage } from '@/pages/AlbumDetailPage';
-import { AlbumsPage } from '@/pages/AlbumsPage';
 import { AuthPage } from '@/pages/AuthPage';
-import { ConnectedAccountsPage } from '@/pages/ConnectedAccountsPage';
-import { FoldersPage } from '@/pages/FoldersPage';
 import { GalleryPage } from '@/pages/GalleryPage';
-import { LocationsPage } from '@/pages/LocationsPage';
-import { SettingsPage } from '@/pages/SettingsPage';
-import { SpacesPage } from '@/pages/SpacesPage';
+
+const AlbumsPage = lazy(() => import('@/pages/AlbumsPage').then((m) => ({ default: m.AlbumsPage })));
+const AlbumDetailPage = lazy(() =>
+  import('@/pages/AlbumDetailPage').then((m) => ({ default: m.AlbumDetailPage })),
+);
+const ConnectedAccountsPage = lazy(() =>
+  import('@/pages/ConnectedAccountsPage').then((m) => ({ default: m.ConnectedAccountsPage })),
+);
+const FoldersPage = lazy(() =>
+  import('@/pages/FoldersPage').then((m) => ({ default: m.FoldersPage })),
+);
+const LocationsPage = lazy(() =>
+  import('@/pages/LocationsPage').then((m) => ({ default: m.LocationsPage })),
+);
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const SpacesPage = lazy(() => import('@/pages/SpacesPage').then((m) => ({ default: m.SpacesPage })));
+
+function RouteFallback() {
+  return (
+    <div className="flex items-center justify-center py-20">
+      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading, isError, refetchProfile } = useAuth();
@@ -69,7 +88,8 @@ export default function App() {
     <ThemeProvider>
       <SpaceProvider>
         <LockProvider>
-          <Routes>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
             <Route
               path="/login"
               element={
@@ -108,6 +128,7 @@ export default function App() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </LockProvider>
       </SpaceProvider>
     </ThemeProvider>

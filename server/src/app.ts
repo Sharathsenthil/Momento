@@ -96,7 +96,17 @@ export function createApp() {
     ];
     const clientDistDir = candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
     if (clientDistDir) {
-      app.use(express.static(clientDistDir));
+      app.use(
+        express.static(clientDistDir, {
+          setHeaders: (res, filePath) => {
+            if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+            } else if (filePath.endsWith('index.html')) {
+              res.setHeader('Cache-Control', 'no-cache');
+            }
+          },
+        }),
+      );
       app.get('*', (_req, res) => {
         res.sendFile(path.join(clientDistDir, 'index.html'));
       });

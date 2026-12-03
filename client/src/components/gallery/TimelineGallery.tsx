@@ -45,7 +45,7 @@ export function TimelineGallery({
           onLoadMore();
         }
       },
-      { rootMargin: '300px' },
+      { rootMargin: '600px' },
     );
     observer.observe(sentinelRef.current);
     return () => observer.disconnect();
@@ -136,7 +136,7 @@ export function TimelineGallery({
             >
               <h2
                 style={{ top: 'calc(4rem + env(safe-area-inset-top))' }}
-                className="sticky z-10 bg-background/95 backdrop-blur py-2 text-sm sm:text-base font-semibold tracking-tight text-foreground"
+                className="sticky z-10 bg-background/95 py-2 text-sm sm:text-base font-semibold tracking-tight text-foreground"
               >
                 {group.dayLabel}
               </h2>
@@ -152,6 +152,7 @@ export function TimelineGallery({
                     src={`/api/media/${item.id}/thumbnail`}
                     alt={item.fileName}
                     loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                   />
 

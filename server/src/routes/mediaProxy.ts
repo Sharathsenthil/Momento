@@ -1,4 +1,3 @@
-import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import { Router } from 'express';
@@ -40,8 +39,8 @@ router.get('/:id/thumbnail', async (req, res, next) => {
       try {
         await fsp.access(candidate);
         res.setHeader('Content-Type', 'image/webp');
-        res.setHeader('Cache-Control', 'private, max-age=86400');
-        fs.createReadStream(candidate).pipe(res);
+        res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
+        res.sendFile(candidate);
         return;
       } catch {
         // Check next candidate
@@ -141,8 +140,8 @@ router.get('/:id/content', async (req, res, next) => {
       try {
         await fsp.access(previewPath);
         res.setHeader('Content-Type', 'image/webp');
-        res.setHeader('Cache-Control', 'private, max-age=604800');
-        fs.createReadStream(previewPath).pipe(res);
+        res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
+        res.sendFile(previewPath);
         return;
       } catch {
         // Cache miss: generate cached 1600px view-resolution WebP below
