@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Check,
   CheckCircle2,
+  ChevronDown,
   Cloud,
   Edit3,
   Film,
   FolderPlus,
   Image as ImageIcon,
   Loader2,
+  Lock,
   PlayCircle,
   RefreshCw,
   Trash2,
@@ -18,6 +21,13 @@ import { DriveFolderPickerModal } from '@/components/folders/DriveFolderPickerMo
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useSpace } from '@/context/SpaceContext';
@@ -306,25 +316,63 @@ export function FoldersPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    title="Folder sharing visibility (applies to all nested subfolders)"
-                    className="h-8 rounded-lg border bg-background px-2 text-xs"
-                    value={folder.spaceId || ''}
-                    disabled={updateMutation.isPending}
-                    onChange={(e) =>
-                      updateMutation.mutate({
-                        id: folder.id,
-                        data: { spaceId: e.target.value || null },
-                      })
-                    }
-                  >
-                    <option value="">Private (Only me)</option>
-                    {contributableSpaces.map((sp) => (
-                      <option key={sp.id} value={sp.id}>
-                        Share in: {sp.name}
-                      </option>
-                    ))}
-                  </select>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={updateMutation.isPending}
+                        title="Folder sharing visibility (applies to all nested subfolders)"
+                        className="h-8 text-xs"
+                      >
+                        {folder.spaceName ? (
+                          <>
+                            <Users className="h-3.5 w-3.5 text-primary" />
+                            <span>{folder.spaceName}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                            <span>Private</span>
+                          </>
+                        )}
+                        <ChevronDown className="h-3 w-3 opacity-60" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-52">
+                      <DropdownMenuItem
+                        onClick={() =>
+                          updateMutation.mutate({
+                            id: folder.id,
+                            data: { spaceId: null },
+                          })
+                        }
+                      >
+                        <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="flex-1 text-xs">Private (Only me)</span>
+                        {!folder.spaceId && <Check className="h-3.5 w-3.5 text-primary" />}
+                      </DropdownMenuItem>
+                      {contributableSpaces.length > 0 && <DropdownMenuSeparator />}
+                      {contributableSpaces.map((sp) => (
+                        <DropdownMenuItem
+                          key={sp.id}
+                          onClick={() =>
+                            updateMutation.mutate({
+                              id: folder.id,
+                              data: { spaceId: sp.id },
+                            })
+                          }
+                        >
+                          <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span className="flex-1 text-xs truncate">Share: {sp.name}</span>
+                          {folder.spaceId === sp.id && (
+                            <Check className="h-3.5 w-3.5 text-primary" />
+                          )}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <Button
                     variant="outline"
                     size="sm"

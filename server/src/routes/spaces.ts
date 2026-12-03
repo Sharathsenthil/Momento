@@ -52,7 +52,7 @@ router.get('/', async (req, res, next) => {
     const inviteSpaceIds = pendingInvites.map((i) => i.spaceId);
     const inviterIds = pendingInvites.map((i) => String(i.invitedByUserId));
 
-    const [users, folderCounts, inviteSpaces] = await Promise.all([
+    const [users, folderCounts, inviteSpaces, ownerSentInvites] = await Promise.all([
       User.find({ _id: { $in: Array.from(new Set([...allMemberIds, ...inviterIds])) } })
         .select('_id displayName email avatarUrl')
         .lean(),
@@ -61,6 +61,12 @@ router.get('/', async (req, res, next) => {
         { $group: { _id: '$spaceId', count: { $sum: 1 } } },
       ]),
       Space.find({ _id: { $in: inviteSpaceIds } }).select('_id name description').lean(),
+      SpaceInvite.find({
+        spaceId: { $in: spaces.filter((s) => String(s.ownerId) === req.user!.id).map((s) => s._id) },
+        status: 'pending',
+      })
+        .sort({ createdAt: -1 })
+        .lean(),
     ]);
 
     const userMap = new Map(users.map((u) => [String(u._id), u]));
@@ -71,6 +77,13 @@ router.get('/', async (req, res, next) => {
       ]),
     );
     const inviteSpaceMap = new Map(inviteSpaces.map((s) => [String(s._id), s]));
+    const sentInvitesBySpace = new Map<string, { id: string; invitedEmail: string; role: string }[]>();
+    for (const inv of ownerSentInvites) {
+      const k = String(inv.spaceId);
+      const list = sentInvitesBySpace.get(k) || [];
+      list.push({ id: String(inv._id), invitedEmail: inv.invitedEmail, role: inv.role });
+      sentInvitesBySpace.set(k, list);
+    }
 
     res.json({
       spaces: spaces.map((s) => {
@@ -82,6 +95,7 @@ router.get('/', async (req, res, next) => {
           ownerId: String(s.ownerId),
           myRole: me?.role || 'viewer',
           sharedFolderCount: folderCountMap.get(String(s._id)) ?? 0,
+          sentInvites: sentInvitesBySpace.get(String(s._id)) ?? [],
           members: s.members.map((m) => {
             const u = userMap.get(String(m.userId));
             return {

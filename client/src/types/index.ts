@@ -114,6 +114,7 @@ export interface CollaborativeSpace {
   ownerId: string;
   myRole: SpaceRole;
   sharedFolderCount: number;
+  sentInvites?: { id: string; invitedEmail: string; role: 'contributor' | 'viewer' }[];
   members: SpaceMember[];
   createdAt: string;
 }

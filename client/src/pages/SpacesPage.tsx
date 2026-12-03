@@ -112,6 +112,12 @@ export function SpacesPage() {
     onSuccess: invalidateAll,
   });
 
+  const revokeInviteMutation = useMutation({
+    mutationFn: ({ spaceId, inviteId }: { spaceId: string; inviteId: string }) =>
+      apiFetch(`/api/spaces/${spaceId}/invites/${inviteId}`, { method: 'DELETE' }),
+    onSuccess: invalidateAll,
+  });
+
   const deleteSpaceMutation = useMutation({
     mutationFn: (spaceId: string) => apiFetch(`/api/spaces/${spaceId}`, { method: 'DELETE' }),
     onSuccess: (_res, spaceId) => {
@@ -336,6 +342,40 @@ export function SpacesPage() {
                     </div>
                   </div>
 
+                  {isOwner && (space.sentInvites ?? []).length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-medium text-muted-foreground">
+                        Pending Invitations
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {space.sentInvites!.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="inline-flex items-center gap-2 rounded-full border bg-muted/40 px-3 py-1 text-xs"
+                          >
+                            <span>{inv.invitedEmail}</span>
+                            <Badge variant="outline" className="text-[10px] capitalize">
+                              {inv.role}
+                            </Badge>
+                            <button
+                              type="button"
+                              title="Revoke invite"
+                              onClick={() =>
+                                revokeInviteMutation.mutate({
+                                  spaceId: space.id,
+                                  inviteId: inv.id,
+                                })
+                              }
+                              className="text-muted-foreground hover:text-destructive"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {isOwner && (
                     <form
                       onSubmit={(e) => {
@@ -360,19 +400,24 @@ export function SpacesPage() {
                         }
                         required
                       />
-                      <select
-                        className="h-9 rounded-lg border bg-background px-2.5 text-sm"
-                        value={inviteRoles[space.id] || 'contributor'}
-                        onChange={(e) =>
-                          setInviteRoles((prev) => ({
-                            ...prev,
-                            [space.id]: e.target.value as 'contributor' | 'viewer',
-                          }))
-                        }
-                      >
-                        <option value="contributor">Contributor (can view & share folders)</option>
-                        <option value="viewer">Viewer (read-only)</option>
-                      </select>
+                      <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
+                        {(['contributor', 'viewer'] as const).map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() =>
+                              setInviteRoles((prev) => ({ ...prev, [space.id]: r }))
+                            }
+                            className={`rounded-md px-2.5 py-1 capitalize transition-colors ${
+                              (inviteRoles[space.id] || 'contributor') === r
+                                ? 'bg-background text-foreground shadow-sm font-medium'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {r}
+                          </button>
+                        ))}
+                      </div>
                       <Button type="submit" size="sm" disabled={inviteMutation.isPending}>
                         <MailPlus className="h-3.5 w-3.5" />
                         Invite
