@@ -33,7 +33,12 @@ const envSchema = z.object({
     .default('http://localhost:5000/api/google-accounts/callback'),
   THUMBNAIL_CACHE_DIR: z.string().default('./cache/thumbnails'),
   TEMP_MEDIA_DIR: z.string().default('./tmp/media'),
-  SYNC_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
+  SYNC_CONCURRENCY: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10)
+    .default(process.env.NODE_ENV === 'production' ? 1 : 2),
   SYNC_BATCH_SIZE: z.coerce.number().int().min(5).max(100).default(25),
 });
 

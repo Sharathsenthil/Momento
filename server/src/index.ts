@@ -1,3 +1,4 @@
+import fsp from 'fs/promises';
 import { assertProductionSecrets, env } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { createApp } from './app.js';
@@ -14,6 +15,8 @@ const app = createApp();
 
 async function start() {
   await connectDatabase();
+  // Clean up any leftover temp media from an interrupted run/OOM restart
+  await fsp.rm(env.TEMP_MEDIA_DIR, { recursive: true, force: true }).catch(() => undefined);
   await recoverInterruptedSyncJobs();
   startBackgroundSyncScheduler();
   const server = app.listen(env.PORT, () => {

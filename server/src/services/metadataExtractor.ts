@@ -4,14 +4,14 @@ import { ExifDateTime, ExifTool, type Tags } from 'exiftool-vendored';
 import ffmpeg from 'fluent-ffmpeg';
 import ffprobeInstaller from '@ffprobe-installer/ffprobe';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
-import sharp from 'sharp';
 import type { CaptureDateSource } from '../models/MediaFile.js';
 import { reverseGeocode } from './geocoder.js';
+import { runWithMediaSlot, sharp } from './mediaConcurrency.js';
 
 ffmpeg.setFfprobePath(ffprobeInstaller.path);
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 
-const exiftool = new ExifTool({ taskTimeoutMillis: 15_000 });
+const exiftool = new ExifTool({ taskTimeoutMillis: 15_000, maxProcs: 1 });
 
 export async function shutdownExifTool(): Promise<void> {
   await exiftool.end();
@@ -197,37 +197,42 @@ export async function extractImageMetadataAndThumb(params: {
   let height = typeof tags.ExifImageHeight === 'number' ? tags.ExifImageHeight : tags.ImageHeight;
   const orientation = typeof tags.Orientation === 'number' ? tags.Orientation : undefined;
 
-  // Generate 480px WebP thumbnail
+  // Generate 480px WebP thumbnail under bounded media concurrency
   let thumbnailGenerated = false;
-  try {
-    await fs.mkdir(path.dirname(params.thumbnailOutputPath), { recursive: true });
-    const imagePipeline = sharp(params.sourcePath, { failOn: 'none' }).rotate();
-    const meta = await imagePipeline.metadata();
-    if (!width && meta.width) width = meta.width;
-    if (!height && meta.height) height = meta.height;
-
-    await imagePipeline
-      .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 80 })
-      .toFile(params.thumbnailOutputPath);
-    thumbnailGenerated = true;
-  } catch {
-    // Fallback for RAW formats: attempt embedded JPEG preview extraction via ExifTool
-    const previewTmp = `${params.thumbnailOutputPath}.preview.jpg`;
+  await runWithMediaSlot(async () => {
     try {
-      await exiftool.extractPreview(params.sourcePath, previewTmp);
-      await sharp(previewTmp, { failOn: 'none' })
-        .rotate()
+      await fs.mkdir(path.dirname(params.thumbnailOutputPath), { recursive: true });
+      const imagePipeline = sharp(params.sourcePath, {
+        failOn: 'none',
+        limitInputPixels: 100_000_000,
+      }).rotate();
+      const meta = await imagePipeline.metadata();
+      if (!width && meta.width) width = meta.width;
+      if (!height && meta.height) height = meta.height;
+
+      await imagePipeline
         .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 80 })
         .toFile(params.thumbnailOutputPath);
       thumbnailGenerated = true;
     } catch {
-      thumbnailGenerated = false;
-    } finally {
-      await fs.rm(previewTmp, { force: true }).catch(() => undefined);
+      // Fallback for RAW formats: attempt embedded JPEG preview extraction via ExifTool
+      const previewTmp = `${params.thumbnailOutputPath}.preview.jpg`;
+      try {
+        await exiftool.extractPreview(params.sourcePath, previewTmp);
+        await sharp(previewTmp, { failOn: 'none', limitInputPixels: 100_000_000 })
+          .rotate()
+          .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 80 })
+          .toFile(params.thumbnailOutputPath);
+        thumbnailGenerated = true;
+      } catch {
+        thumbnailGenerated = false;
+      } finally {
+        await fs.rm(previewTmp, { force: true }).catch(() => undefined);
+      }
     }
-  }
+  });
 
   const lat = typeof tags.GPSLatitude === 'number' ? tags.GPSLatitude : undefined;
   const lon = typeof tags.GPSLongitude === 'number' ? tags.GPSLongitude : undefined;
@@ -286,6 +291,8 @@ function runFfprobe(sourcePath: string): Promise<ffmpeg.FfprobeData> {
 function captureVideoFrame(sourcePath: string, outPngPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
     ffmpeg(sourcePath)
+      .inputOptions(['-threads', '1'])
+      .outputOptions(['-threads', '1'])
       .on('end', () => resolve())
       .on('error', (err) => reject(err))
       .screenshots({
@@ -351,19 +358,21 @@ export async function extractVideoMetadataAndThumb(params: {
 
   let thumbnailGenerated = false;
   const frameTmp = `${params.thumbnailOutputPath}.frame.png`;
-  try {
-    await fs.mkdir(path.dirname(params.thumbnailOutputPath), { recursive: true });
-    await captureVideoFrame(params.sourcePath, frameTmp);
-    await sharp(frameTmp)
-      .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 80 })
-      .toFile(params.thumbnailOutputPath);
-    thumbnailGenerated = true;
-  } catch {
-    thumbnailGenerated = false;
-  } finally {
-    await fs.rm(frameTmp, { force: true }).catch(() => undefined);
-  }
+  await runWithMediaSlot(async () => {
+    try {
+      await fs.mkdir(path.dirname(params.thumbnailOutputPath), { recursive: true });
+      await captureVideoFrame(params.sourcePath, frameTmp);
+      await sharp(frameTmp, { limitInputPixels: 100_000_000 })
+        .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toFile(params.thumbnailOutputPath);
+      thumbnailGenerated = true;
+    } catch {
+      thumbnailGenerated = false;
+    } finally {
+      await fs.rm(frameTmp, { force: true }).catch(() => undefined);
+    }
+  });
 
   return {
     captureDate,
