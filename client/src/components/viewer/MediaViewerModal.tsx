@@ -165,18 +165,9 @@ export function MediaViewerModal({
     }
   }, [currentIndex, item?.mediaType]);
 
-  // Preload next-next neighbor only after current image has loaded so current HD loads first
-  useEffect(() => {
-    if (currentIndex === null || !currentHighResReady) return;
-    const neighbor = items[currentIndex + 2];
-    if (neighbor && neighbor.mediaType === 'image') {
-      const preloader = new Image();
-      preloader.src = `/api/media/${neighbor.id}/content?mode=view`;
-      if (typeof preloader.decode === 'function') {
-        preloader.decode().catch(() => undefined);
-      }
-    }
-  }, [currentIndex, currentHighResReady, items]);
+  // Note: no next-next preloading. `new Image()` requests cannot be cancelled, so fast swiping
+  // queued stale server-side Drive fetches/conversions ahead of the photo actually on screen.
+  // The adjacent slides already prefetch their HD preview once the current one has loaded.
 
   // Prevent background page scrolling & iOS rubber-band overscroll while viewer is open
   useEffect(() => {

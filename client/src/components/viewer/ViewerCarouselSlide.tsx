@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, type MotionValue } from 'motion/react';
 import { Loader2, RotateCw } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
@@ -34,10 +34,13 @@ export function ViewerCarouselSlide({
   const [compatVideoFailed, setCompatVideoFailed] = useState(false);
   const [compatRetryCount, setCompatRetryCount] = useState(0);
 
+  const [hdAttempt, setHdAttempt] = useState(0);
+  const hdRetryTimerRef = useRef<number | undefined>(undefined);
+
   const thumbUrl = `/api/media/${item.id}/thumbnail`;
   const contentUrl =
     item.mediaType === 'image' && !showOriginalRes
-      ? `/api/media/${item.id}/content?mode=view`
+      ? `/api/media/${item.id}/content?mode=view${hdAttempt > 0 ? `&r=${hdAttempt}` : ''}`
       : item.mediaType === 'video' && useCompatVideo
         ? `/api/media/${item.id}/content?mode=compat`
         : `/api/media/${item.id}/content`;
@@ -47,6 +50,13 @@ export function ViewerCarouselSlide({
   useEffect(() => {
     setFailedUrl(null);
   }, [contentUrl]);
+
+  useEffect(() => {
+    window.clearTimeout(hdRetryTimerRef.current);
+    setHdAttempt(0);
+  }, [item.id]);
+
+  useEffect(() => () => window.clearTimeout(hdRetryTimerRef.current), []);
 
   useEffect(() => {
     setUseCompatVideo(false);
@@ -230,8 +240,16 @@ export function ViewerCarouselSlide({
               if (isCurrent) onHighResLoaded?.();
             }}
             onError={() => {
-              setFailedUrl(contentUrl);
               if (isCurrent) onHighResLoaded?.();
+              // Retry transient failures (cold server, 5xx) twice with backoff before giving up
+              if (hdAttempt < 2 && item.mediaType === 'image' && !showOriginalRes) {
+                hdRetryTimerRef.current = window.setTimeout(
+                  () => setHdAttempt((n) => n + 1),
+                  hdAttempt === 0 ? 1500 : 4000,
+                );
+                return;
+              }
+              setFailedUrl(contentUrl);
             }}
             className={cn(
               'select-none transition-opacity duration-200',

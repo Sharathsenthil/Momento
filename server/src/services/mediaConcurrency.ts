@@ -108,7 +108,7 @@ export async function convertImageToWebpFile(params: {
       return { width: meta.width, height: meta.height };
     } catch (sharpErr) {
       const buf = typeof source === 'string' ? await fsp.readFile(source) : source;
-      if (buf.byteLength > 25 * 1024 * 1024 || !looksLikeHeifOrHeic(buf)) {
+      if (buf.byteLength > 12 * 1024 * 1024 || !looksLikeHeifOrHeic(buf)) {
         throw sharpErr;
       }
       const decoded = await heicDecode({ buffer: buf });
@@ -117,7 +117,7 @@ export async function convertImageToWebpFile(params: {
         !decoded.width ||
         !decoded.height ||
         !decoded.data?.length ||
-        decoded.width * decoded.height > 32_000_000
+        decoded.width * decoded.height > 16_000_000
       ) {
         throw sharpErr;
       }

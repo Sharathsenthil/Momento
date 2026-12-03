@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
-import { google } from 'googleapis';
+import { OAuth2Client } from 'google-auth-library';
+import { oauth2 as createOAuth2Api } from '@googleapis/oauth2';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { User } from '../models/User.js';
@@ -274,7 +275,7 @@ router.get('/google', (_req, res) => {
     path: '/api/auth',
   });
 
-  const oauth2Client = new google.auth.OAuth2(
+  const oauth2Client = new OAuth2Client(
     env.GOOGLE_CLIENT_ID,
     env.GOOGLE_CLIENT_SECRET,
     env.GOOGLE_AUTH_REDIRECT_URI,
@@ -311,7 +312,7 @@ router.get('/google/callback', async (req, res) => {
       return;
     }
 
-    const oauth2Client = new google.auth.OAuth2(
+    const oauth2Client = new OAuth2Client(
       env.GOOGLE_CLIENT_ID,
       env.GOOGLE_CLIENT_SECRET,
       env.GOOGLE_AUTH_REDIRECT_URI,
@@ -320,7 +321,7 @@ router.get('/google/callback', async (req, res) => {
     const { tokens } = await oauth2Client.getToken(code);
     oauth2Client.setCredentials(tokens);
 
-    const oauth2 = google.oauth2({ version: 'v2', auth: oauth2Client });
+    const oauth2 = createOAuth2Api({ version: 'v2', auth: oauth2Client });
     const { data: profile } = await oauth2.userinfo.get();
 
     if (!profile.email || !profile.id) {

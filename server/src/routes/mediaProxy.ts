@@ -4,11 +4,10 @@ import path from 'path';
 import { pipeline } from 'stream/promises';
 import mongoose from 'mongoose';
 import { Router } from 'express';
-import type { drive_v3 } from 'googleapis';
+import type { drive_v3 } from '@googleapis/drive';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
-import { GoogleAccount } from '../models/GoogleAccount.js';
 import { MediaFile } from '../models/MediaFile.js';
 import { getCachedDriveClient, getDriveClientForAccount, withRetry } from '../services/driveClient.js';
 import {
@@ -376,15 +375,11 @@ router.get('/:id/compat-status', async (req, res, next) => {
       return;
     }
 
-    const account = await GoogleAccount.findOne({
-      _id: media.googleAccountId,
-      userId: media.userId,
-    });
-    if (!account) {
+    const client = await getCachedDriveClient(media.googleAccountId, media.userId);
+    if (!client) {
       throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
     }
-
-    const { drive } = await getDriveClientForAccount(account);
+    const { drive } = client;
     void startCompatVideoTranscode({ media, drive, compatVideoPath });
     res.json({ status: 'processing' });
   } catch (err) {
@@ -401,6 +396,12 @@ router.get('/:id/content', async (req, res, next) => {
     if (!media || !(await canUserAccessMedia(req.user!.id, media))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
+
+    // Set when the browser cancels the request (user swiped past / closed the viewer)
+    let aborted = false;
+    res.on('close', () => {
+      if (!res.writableFinished) aborted = true;
+    });
 
     const isViewMode = req.query.mode === 'view' && req.query.download !== '1';
     const isCompatVideo = req.query.mode === 'compat' && req.query.download !== '1';
@@ -436,26 +437,29 @@ router.get('/:id/content', async (req, res, next) => {
       }
     }
 
-    const account = await GoogleAccount.findOne({
-      _id: media.googleAccountId,
-      userId: media.userId,
-    });
-    if (!account) {
+    const client = await getCachedDriveClient(media.googleAccountId, media.userId);
+    if (!client) {
       throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
     }
-
-    const { drive, oauth2Client } = await getDriveClientForAccount(account);
+    const { drive, oauth2Client } = client;
     const rangeHeader = req.get('range');
     const isDownload = req.query.download === '1';
 
     if (isViewMode && media.mediaType === 'image') {
       // Fast path: fetch pre-scaled 1600px image from Google Drive CDN (~200KB instead of 10-25MB original)
-      const cdnPreview = await fetchSizedDriveThumbnail({
-        media,
-        drive,
-        oauth2Client,
-        size: 1600,
-      });
+      // Bounded + abort-aware: previews for slides the user already swiped past are skipped
+      // instead of queueing ahead of the photo currently on screen.
+      const cdnPreview = await runWithThumbSlot(
+        () =>
+          fetchSizedDriveThumbnail({
+            media,
+            drive,
+            oauth2Client,
+            size: 1600,
+          }),
+        () => aborted,
+      );
+      if (aborted) return;
 
       if (cdnPreview) {
         const wrote = await runDeduplicatedCacheTask(`view:${String(media._id)}`, async () => {
@@ -479,7 +483,7 @@ router.get('/:id/content', async (req, res, next) => {
 
       // Fallback when Drive CDN thumbnail is unavailable: stream original to disk and resize
       const wrote = await runDeduplicatedCacheTask(`view:${String(media._id)}`, async () => {
-        if (res.destroyed || req.destroyed) return false;
+        if (aborted) return false;
         return runWithMediaSlot(async () => {
           const tempSrc = path.resolve(
             env.TEMP_MEDIA_DIR,
@@ -504,6 +508,7 @@ router.get('/:id/content', async (req, res, next) => {
         res.sendFile(previewPath);
         return;
       }
+      if (aborted) return;
       // If sharp conversion failed (e.g. RAW format), fall through to streaming proxy below
     }
 

@@ -1,4 +1,4 @@
-import { google, type drive_v3 } from 'googleapis';
+import { drive as createDrive, type drive_v3 } from '@googleapis/drive';
 import { GoogleAccount, type IGoogleAccount } from '../models/GoogleAccount.js';
 import { AppError } from '../middleware/security.js';
 import { decryptToken, encryptToken } from '../utils/crypto.js';
@@ -95,7 +95,7 @@ export async function getDriveClientForAccount(
     }
   }
 
-  const drive = google.drive({ version: 'v3', auth: oauth2Client });
+  const drive = createDrive({ version: 'v3', auth: oauth2Client });
   return { drive, oauth2Client };
 }
 

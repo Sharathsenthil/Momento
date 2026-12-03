@@ -11,6 +11,8 @@ services:
         value: 10000
       - key: NODE_OPTIONS
         value: --max-old-space-size=192
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       - key: SYNC_CONCURRENCY
         value: "1"
       - key: SYNC_BATCH_SIZE

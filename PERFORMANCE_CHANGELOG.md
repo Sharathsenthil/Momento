@@ -97,4 +97,56 @@ Thumbnail-first / HD-on-demand strategy is intentionally unchanged. Grid virtual
 
 ---
 
+## Change set 4 — Memory-limit restarts, viewer lag/loading, video pipeline
+
+**Trigger:** Render reported "Web Service Momento exceeded its memory limit" (automatic restart), plus laggy/slow-loading viewer.
+
+### Memory findings (measured with `process.memoryUsage().rss` on module import)
+| Module | RSS cost at boot |
+|---|---|
+| `googleapis` (full SDK) | **91 MB** |
+| mongoose | 34 MB |
+| `@googleapis/drive` + `@googleapis/oauth2` + `google-auth-library` | **18 MB** |
+| heic-decode / express / sharp / exiftool | 16 / 14 / 11 / 9 MB |
+
+The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/perl), which Node's own RSS does not show. The old `--max-old-space-size=192` heap cap does not bound them.
+
+### 1. Replaced `googleapis` with the slim per-API packages (≈ −73 MB at boot)
+- **Files:** `services/googleOAuth.ts`, `services/driveClient.ts`, `routes/auth.ts`, `routes/googleAccounts.ts`, `routes/mediaProxy.ts`, `workers/syncWorker.ts`, `server/package.json`
+- **Why:** The full SDK loads every Google API just to use Drive v3 and OAuth2 userinfo. Same API calls, same behavior; tests 15/15 still pass.
+
+### 2. Container memory guard for ffmpeg (new `services/memoryGuard.ts`)
+- **Why:** A video conversion (HEVC decode + x264 encode) can add 150–300 MB outside Node's heap. When the container hits 512 MB the kernel kills *everything*, which is the restart Render reported. Now:
+  - Heavy work waits (≤30 s) until the container working set (cgroup, excluding reclaimable page cache) is below 330 MB, else fails with "server busy".
+  - A watchdog kills **only ffmpeg** if the working set passes 430 MB; the viewer then shows its existing "Retry / Download / Open in Drive" message instead of the whole service restarting.
+  - Applied to the video conversion and to video-frame capture during sync.
+
+### 3. Lighter video conversion
+- **File:** `services/metadataExtractor.ts`
+- Output long edge 1280 → 960 px, CRF 24 → 26, mux queue 1024 → 256. Fewer pixels to encode means faster conversion (shorter "Converting video…" wait) and lower peak memory. Stream-copy of already-H.264/AAC files is unchanged.
+
+### 4. Tighter HEIC in-memory decode limits
+- **File:** `services/mediaConcurrency.ts`
+- Buffer limit 25 MB → 12 MB, decoded-pixel limit 32 MP → 16 MP. A 32 MP RGBA decode is ~128 MB plus WASM memory. Larger HEICs fall back to Drive's CDN thumbnail path.
+
+### 5. `MALLOC_ARENA_MAX=2` in `render.yaml`
+- **Why:** glibc per-thread arenas fragment and inflate RSS under sharp/libvips. Note: Render dashboard env vars override `render.yaml`; add it there too if you manage env in the dashboard.
+
+### 6. HD viewer requests are bounded and abort-aware (lag fix)
+- **File:** `routes/mediaProxy.ts` (`/content?mode=view`, `/compat-status`)
+- **Why:** Swiping fired requests for the current, previous and next photo; the server kept working on ones the browser had cancelled, and they queued ahead of the photo on screen. HD previews now go through the thumbnail slot (4 concurrent) and skip work for cancelled requests (the old `res.destroyed || req.destroyed` check was unreliable). Also uses the cached Drive client instead of a DB lookup + token decrypt per request.
+
+### 7. Viewer client: removed next-next preload; HD retry
+- **Files:** `MediaViewerModal.tsx`, `ViewerCarouselSlide.tsx`
+- Removed the `new Image()` preload two slides ahead (cannot be cancelled, so fast swiping stacked stale requests on the server). Adjacent slides still prefetch once the current photo has loaded.
+- HD image load failures now retry twice (1.5 s, 4 s) before falling back to the thumbnail. Previously one transient failure left the blurry thumbnail with no recovery.
+
+**Verification:** server and client `tsc --noEmit` clean; server tests 15/15.
+
+### Not verified / to watch after deploy
+- I could not reproduce the Render OOM locally, so I cannot say which single allocation caused it. The changes above remove the largest known contributors and add a guard around the largest unbounded one (ffmpeg). After deploy, check Render logs for `[memoryGuard]` lines and `[mem:high]` lines: if they appear often, the instance is too small for video conversion and the next step is disabling in-browser conversion for large videos or upgrading the instance.
+- Videos that were never converted still require converting the whole file before playback (no progressive streaming); this wait is shorter now but not eliminated.
+
+---
+
 <!-- Add new change sets below this line -->

@@ -1,4 +1,4 @@
-import { google } from 'googleapis';
+import { OAuth2Client } from 'google-auth-library';
 import { env } from '../config/env.js';
 
 export const DRIVE_CONNECT_SCOPES = [
@@ -9,7 +9,7 @@ export const DRIVE_CONNECT_SCOPES = [
 ];
 
 export function createDriveOAuthClient() {
-  return new google.auth.OAuth2(
+  return new OAuth2Client(
     env.GOOGLE_CLIENT_ID,
     env.GOOGLE_CLIENT_SECRET,
     env.GOOGLE_DRIVE_REDIRECT_URI,

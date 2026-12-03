@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
-import { google } from 'googleapis';
+import { oauth2 as createOAuth2Api } from '@googleapis/oauth2';
 import { Router } from 'express';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -104,7 +104,7 @@ router.get('/callback', async (req, res) => {
     const { tokens } = await oauth2Client.getToken(code);
     oauth2Client.setCredentials(tokens);
 
-    const oauth2 = google.oauth2({ version: 'v2', auth: oauth2Client });
+    const oauth2 = createOAuth2Api({ version: 'v2', auth: oauth2Client });
     const { data: profile } = await oauth2.userinfo.get();
 
     if (!profile.id || !profile.email) {

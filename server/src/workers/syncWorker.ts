@@ -3,7 +3,7 @@ import fsp from 'fs/promises';
 import path from 'path';
 import { pipeline } from 'stream/promises';
 import mongoose from 'mongoose';
-import type { drive_v3 } from 'googleapis';
+import type { drive_v3 } from '@googleapis/drive';
 import { env } from '../config/env.js';
 import { GoogleAccount, type IGoogleAccount } from '../models/GoogleAccount.js';
 import { LinkedFolder, type ILinkedFolder } from '../models/LinkedFolder.js';

@@ -7,6 +7,7 @@ import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import type { CaptureDateSource } from '../models/MediaFile.js';
 import { reverseGeocode } from './geocoder.js';
 import { convertImageToWebpFile, runWithMediaSlot, sharp } from './mediaConcurrency.js';
+import { MemoryPressureError, waitForMemoryHeadroom, watchMemory } from './memoryGuard.js';
 
 ffmpeg.setFfprobePath(ffprobeInstaller.path);
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
@@ -288,13 +289,22 @@ function runFfprobe(sourcePath: string): Promise<ffmpeg.FfprobeData> {
   });
 }
 
-function captureVideoFrame(sourcePath: string, outPngPath: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    ffmpeg(sourcePath)
+async function captureVideoFrame(sourcePath: string, outPngPath: string): Promise<void> {
+  await waitForMemoryHeadroom();
+  await new Promise<void>((resolve, reject) => {
+    const cmd = ffmpeg(sourcePath)
       .inputOptions(['-threads', '1'])
-      .outputOptions(['-threads', '1'])
-      .on('end', () => resolve())
-      .on('error', (err) => reject(err))
+      .outputOptions(['-threads', '1']);
+    const guard = watchMemory(() => cmd.kill('SIGKILL'));
+    cmd
+      .on('end', () => {
+        guard.stop();
+        resolve();
+      })
+      .on('error', (err) => {
+        guard.stop();
+        reject(guard.wasKilled() ? new MemoryPressureError('Frame capture stopped: low memory') : err);
+      })
       .screenshots({
         timestamps: ['00:00:01'],
         filename: path.basename(outPngPath),
@@ -406,6 +416,7 @@ export async function transcodeVideoForBrowser(
     // Proceed with safe full transcode when ffprobe metadata is unavailable
   }
 
+  await waitForMemoryHeadroom();
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
   const tempOut = `${outputPath}.${process.pid}.${Date.now()}.tmp.mp4`;
 
@@ -422,7 +433,7 @@ export async function transcodeVideoForBrowser(
         '-movflags',
         '+faststart',
         '-max_muxing_queue_size',
-        '1024',
+        '256',
       ];
 
       if (canCopyVideo) {
@@ -432,13 +443,13 @@ export async function transcodeVideoForBrowser(
           '-threads',
           '1',
           '-vf',
-          "scale='if(gt(iw,ih),trunc(min(1280,iw)/2)*2,-2)':'if(gt(iw,ih),-2,trunc(min(1280,ih)/2)*2)'",
+          "scale='if(gt(iw,ih),trunc(min(960,iw)/2)*2,-2)':'if(gt(iw,ih),-2,trunc(min(960,ih)/2)*2)'",
           '-c:v',
           'libx264',
           '-preset',
           'ultrafast',
           '-crf',
-          '24',
+          '26',
           '-pix_fmt',
           'yuv420p',
         );
@@ -452,10 +463,22 @@ export async function transcodeVideoForBrowser(
         }
       }
 
+      // Kill ffmpeg (not the whole container) if memory nears the Render 512 MB limit
+      const guard = watchMemory(() => cmd.kill('SIGKILL'));
       cmd
         .outputOptions(outOpts)
-        .on('end', () => resolve())
-        .on('error', (err) => reject(err))
+        .on('end', () => {
+          guard.stop();
+          resolve();
+        })
+        .on('error', (err) => {
+          guard.stop();
+          reject(
+            guard.wasKilled()
+              ? new MemoryPressureError('Video is too large to convert on this server')
+              : err,
+          );
+        })
         .save(tempOut);
     });
   };
@@ -465,7 +488,8 @@ export async function transcodeVideoForBrowser(
       await runAttempt(true);
     } catch (firstErr) {
       await fs.rm(tempOut, { force: true }).catch(() => undefined);
-      if (!hasAudio) throw firstErr;
+      // Retrying after a memory kill would just hit the same wall
+      if (!hasAudio || firstErr instanceof MemoryPressureError) throw firstErr;
       // Fallback for iPhone Spatial Audio (apac) or other audio codecs FFmpeg cannot decode
       await runAttempt(false);
     }
