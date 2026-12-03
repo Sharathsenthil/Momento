@@ -1,8 +1,14 @@
+import fs from 'fs/promises';
+import path from 'path';
 import mongoose from 'mongoose';
 import { Router } from 'express';
 import { z } from 'zod';
+import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
+import { Album } from '../models/Album.js';
+import { AlbumItem } from '../models/AlbumItem.js';
+import { Favorite } from '../models/Favorite.js';
 import { GoogleAccount } from '../models/GoogleAccount.js';
 import { LinkedFolder } from '../models/LinkedFolder.js';
 import { Space } from '../models/Space.js';
@@ -41,6 +47,9 @@ router.use(requireAuth);
 // Browse Google Drive folders for a connected Google account owned by current user
 router.get('/browse/:accountId', async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.accountId)) {
+      throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Connected Google account not found');
+    }
     const account = await GoogleAccount.findOne({
       _id: req.params.accountId,
       userId: req.user!.id,
@@ -246,6 +255,9 @@ router.post('/', async (req, res, next) => {
 
 router.patch('/:id', async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new AppError(404, 'FOLDER_NOT_FOUND', 'Linked folder not found');
+    }
     const data = updateFolderSchema.parse(req.body);
     const folder = await LinkedFolder.findOne({
       _id: req.params.id,
@@ -284,6 +296,9 @@ router.patch('/:id', async (req, res, next) => {
 
 router.delete('/:id', async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new AppError(404, 'FOLDER_NOT_FOUND', 'Linked folder not found');
+    }
     const folder = await LinkedFolder.findOne({
       _id: req.params.id,
       userId: req.user!.id,
@@ -295,17 +310,43 @@ router.delete('/:id', async (req, res, next) => {
     const folderObjectId = folder._id;
     await LinkedFolder.deleteOne({ _id: folderObjectId, userId: req.user!.id });
 
-    // Remove this folder reference from indexed media, and clean up media with zero remaining linked folders
+    // Remove this folder reference from indexed media, and clean up orphaned media + references
     if (mongoose.connection.models.MediaFile) {
       const MediaFile = mongoose.connection.models.MediaFile;
       await MediaFile.updateMany(
         { userId: req.user!.id, folderIds: folderObjectId },
         { $pull: { folderIds: folderObjectId } },
       );
-      await MediaFile.deleteMany({
+      const orphans = await MediaFile.find({
         userId: req.user!.id,
         folderIds: { $size: 0 },
-      });
+      })
+        .select('_id')
+        .lean();
+
+      if (orphans.length > 0) {
+        const orphanIds = orphans.map((m) => m._id);
+        await Promise.all([
+          MediaFile.deleteMany({ _id: { $in: orphanIds } }),
+          Favorite.deleteMany({ mediaId: { $in: orphanIds } }),
+          AlbumItem.deleteMany({ mediaId: { $in: orphanIds } }),
+          Album.updateMany(
+            { coverMediaId: { $in: orphanIds } },
+            { $unset: { coverMediaId: 1 } },
+          ),
+        ]);
+        await Promise.all(
+          orphanIds.flatMap((mid) => [
+            fs.rm(path.resolve(env.THUMBNAIL_CACHE_DIR, req.user!.id, `${String(mid)}.webp`), {
+              force: true,
+            }).catch(() => undefined),
+            fs.rm(
+              path.resolve(env.THUMBNAIL_CACHE_DIR, req.user!.id, 'previews', `${String(mid)}.webp`),
+              { force: true },
+            ).catch(() => undefined),
+          ]),
+        );
+      }
     }
 
     await recordAuditLog({

@@ -1,5 +1,6 @@
 import fsp from 'fs/promises';
 import path from 'path';
+import mongoose from 'mongoose';
 import { Router } from 'express';
 import sharp from 'sharp';
 import { env } from '../config/env.js';
@@ -11,11 +12,35 @@ import { getDriveClientForAccount, withRetry } from '../services/driveClient.js'
 import { canUserAccessMedia } from '../services/spaceAccess.js';
 
 const router = Router();
+const inflightCacheWrites = new Map<string, Promise<Buffer>>();
+
+async function atomicWriteBuffer(targetPath: string, data: Buffer): Promise<void> {
+  await fsp.mkdir(path.dirname(targetPath), { recursive: true });
+  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  await fsp.writeFile(tempPath, data);
+  await fsp.rename(tempPath, targetPath);
+}
+
+async function runDeduplicatedCacheTask(
+  cacheKey: string,
+  task: () => Promise<Buffer>,
+): Promise<Buffer> {
+  const existing = inflightCacheWrites.get(cacheKey);
+  if (existing) return existing;
+  const promise = task().finally(() => {
+    inflightCacheWrites.delete(cacheKey);
+  });
+  inflightCacheWrites.set(cacheKey, promise);
+  return promise;
+}
 
 router.use(requireAuth);
 
 router.get('/:id/thumbnail', async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
+    }
     const media = await MediaFile.findById(req.params.id);
 
     if (!media || !(await canUserAccessMedia(req.user!.id, media))) {
@@ -64,15 +89,17 @@ router.get('/:id/thumbnail', async (req, res, next) => {
       });
       if (driveThumbRes.ok) {
         const buf = Buffer.from(await driveThumbRes.arrayBuffer());
-        // Persist resized WebP thumbnail to local cache on cache miss
+        // Persist resized WebP thumbnail atomically with inflight dedupe
         try {
-          const webpBuf = await sharp(buf, { failOn: 'none' })
-            .rotate()
-            .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 80 })
-            .toBuffer();
-          await fsp.mkdir(path.dirname(expectedThumbPath), { recursive: true });
-          await fsp.writeFile(expectedThumbPath, webpBuf);
+          const webpBuf = await runDeduplicatedCacheTask(`thumb:${String(media._id)}`, async () => {
+            const converted = await sharp(buf, { failOn: 'none' })
+              .rotate()
+              .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+              .webp({ quality: 80 })
+              .toBuffer();
+            await atomicWriteBuffer(expectedThumbPath, converted);
+            return converted;
+          });
           res.setHeader('Content-Type', 'image/webp');
           res.setHeader('Cache-Control', 'private, max-age=86400');
           res.send(webpBuf);
@@ -96,13 +123,15 @@ router.get('/:id/thumbnail', async (req, res, next) => {
       );
       const rawBuf = Buffer.from(driveRes.data as ArrayBuffer);
       try {
-        const webpBuf = await sharp(rawBuf, { failOn: 'none' })
-          .rotate()
-          .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 80 })
-          .toBuffer();
-        await fsp.mkdir(path.dirname(expectedThumbPath), { recursive: true });
-        await fsp.writeFile(expectedThumbPath, webpBuf);
+        const webpBuf = await runDeduplicatedCacheTask(`thumb-raw:${String(media._id)}`, async () => {
+          const converted = await sharp(rawBuf, { failOn: 'none' })
+            .rotate()
+            .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 80 })
+            .toBuffer();
+          await atomicWriteBuffer(expectedThumbPath, converted);
+          return converted;
+        });
         res.setHeader('Content-Type', 'image/webp');
         res.setHeader('Cache-Control', 'private, max-age=86400');
         res.send(webpBuf);
@@ -123,6 +152,9 @@ router.get('/:id/thumbnail', async (req, res, next) => {
 
 router.get('/:id/content', async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
+    }
     const media = await MediaFile.findById(req.params.id);
     if (!media || !(await canUserAccessMedia(req.user!.id, media))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
@@ -161,29 +193,34 @@ router.get('/:id/content', async (req, res, next) => {
     const isDownload = req.query.download === '1';
 
     if (isViewMode && media.mediaType === 'image') {
-      const driveRes = await withRetry(() =>
-        drive.files.get(
-          { fileId: media.driveFileId, alt: 'media', supportsAllDrives: true },
-          { responseType: 'arraybuffer' },
-        ),
-      );
-      const rawBuf = Buffer.from(driveRes.data as ArrayBuffer);
       try {
-        const viewBuf = await sharp(rawBuf, { failOn: 'none' })
-          .rotate()
-          .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 85 })
-          .toBuffer();
-        await fsp.mkdir(path.dirname(previewPath), { recursive: true });
-        await fsp.writeFile(previewPath, viewBuf);
-        res.setHeader('Content-Type', 'image/webp');
-        res.setHeader('Cache-Control', 'private, max-age=604800');
+        const viewBuf = await runDeduplicatedCacheTask(`view:${String(media._id)}`, async () => {
+          const driveRes = await withRetry(() =>
+            drive.files.get(
+              { fileId: media.driveFileId, alt: 'media', supportsAllDrives: true },
+              { responseType: 'arraybuffer' },
+            ),
+          );
+          const rawBuf = Buffer.from(driveRes.data as ArrayBuffer);
+          try {
+            const converted = await sharp(rawBuf, { failOn: 'none' })
+              .rotate()
+              .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+              .webp({ quality: 85 })
+              .toBuffer();
+            await atomicWriteBuffer(previewPath, converted);
+            return converted;
+          } catch {
+            return rawBuf;
+          }
+        });
+        const isWebp = viewBuf.subarray(0, 4).toString('ascii') === 'RIFF';
+        res.setHeader('Content-Type', isWebp ? 'image/webp' : media.mimeType || 'image/jpeg');
+        res.setHeader('Cache-Control', isWebp ? 'private, max-age=604800' : 'private, max-age=3600');
         res.send(viewBuf);
         return;
-      } catch {
-        res.setHeader('Content-Type', media.mimeType || 'image/jpeg');
-        res.setHeader('Cache-Control', 'private, max-age=3600');
-        res.send(rawBuf);
+      } catch (err) {
+        next(err);
         return;
       }
     }
@@ -213,7 +250,20 @@ router.get('/:id/content', async (req, res, next) => {
       res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
     }
 
-    (driveRes.data as NodeJS.ReadableStream).pipe(res);
+    const upstream = driveRes.data as NodeJS.ReadableStream & { destroy?: () => void };
+    upstream.on('error', (streamErr) => {
+      if (!res.headersSent) {
+        next(streamErr);
+      } else {
+        res.end();
+      }
+    });
+    res.on('close', () => {
+      if (typeof upstream.destroy === 'function') {
+        upstream.destroy();
+      }
+    });
+    upstream.pipe(res);
   } catch (err) {
     next(err);
   }

@@ -27,8 +27,19 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
 
   const origin = req.get('origin');
   if (origin && origin !== env.CLIENT_URL && origin !== env.SERVER_URL) {
-    res.status(403).json({ error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Forbidden origin' } });
-    return;
+    const requestHost = req.get('x-forwarded-host') || req.get('host');
+    let sameHost = false;
+    if (requestHost) {
+      try {
+        sameHost = new URL(origin).host === requestHost;
+      } catch {
+        sameHost = false;
+      }
+    }
+    if (!sameHost) {
+      res.status(403).json({ error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Forbidden origin' } });
+      return;
+    }
   }
 
   const cookieToken = req.cookies?.[CSRF_COOKIE_NAME] as string | undefined;

@@ -80,6 +80,16 @@ router.get('/', async (req, res, next) => {
       { $match: { albumId: { $in: albumIds } } },
       { $sort: { order: 1, addedAt: 1 } },
       {
+        $lookup: {
+          from: MediaFile.collection.name,
+          localField: 'mediaId',
+          foreignField: '_id',
+          as: 'mediaDoc',
+        },
+      },
+      { $unwind: '$mediaDoc' },
+      { $match: { 'mediaDoc.isTrashedInDrive': { $ne: true } } },
+      {
         $group: {
           _id: '$albumId',
           count: { $sum: 1 },
@@ -318,11 +328,18 @@ router.post('/:id/items', async (req, res, next) => {
 
 router.delete('/:id/items/:mediaId', async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.mediaId)) {
+      throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media item not found in album');
+    }
     const album = await assertAlbumAccess(req.params.id, req.user!.id, true);
+    const mediaObjId = new mongoose.Types.ObjectId(req.params.mediaId);
     await AlbumItem.deleteOne({
       albumId: album._id,
-      mediaId: req.params.mediaId,
+      mediaId: mediaObjId,
     });
+    if (album.coverMediaId && String(album.coverMediaId) === req.params.mediaId) {
+      await Album.updateOne({ _id: album._id }, { $unset: { coverMediaId: 1 } });
+    }
     res.json({ ok: true });
   } catch (err) {
     next(err);

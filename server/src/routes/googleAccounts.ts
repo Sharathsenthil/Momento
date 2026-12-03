@@ -1,3 +1,5 @@
+import fs from 'fs/promises';
+import path from 'path';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { google } from 'googleapis';
@@ -5,6 +7,9 @@ import { Router } from 'express';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
+import { Album } from '../models/Album.js';
+import { AlbumItem } from '../models/AlbumItem.js';
+import { Favorite } from '../models/Favorite.js';
 import { GoogleAccount } from '../models/GoogleAccount.js';
 import { LinkedFolder } from '../models/LinkedFolder.js';
 import {
@@ -156,6 +161,9 @@ router.get('/callback', async (req, res) => {
 
 router.delete('/:id', requireAuth, async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Connected Google account not found');
+    }
     const account = await GoogleAccount.findOne({
       _id: req.params.id,
       userId: req.user!.id,
@@ -173,13 +181,40 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
       // Proceed with local credential removal even if decryption/revoke fails
     }
 
-    // Cascade remove linked folders & indexed metadata belonging to this account
+    // Cascade remove linked folders, indexed metadata, favorites, album items, & cached previews
     await LinkedFolder.deleteMany({ userId: req.user!.id, googleAccountId: account._id });
     if (mongoose.connection.models.MediaFile) {
-      await mongoose.connection.models.MediaFile.deleteMany({
+      const MediaFile = mongoose.connection.models.MediaFile;
+      const orphans = await MediaFile.find({
         userId: req.user!.id,
         googleAccountId: account._id,
-      });
+      })
+        .select('_id')
+        .lean();
+
+      if (orphans.length > 0) {
+        const orphanIds = orphans.map((m) => m._id);
+        await Promise.all([
+          MediaFile.deleteMany({ _id: { $in: orphanIds } }),
+          Favorite.deleteMany({ mediaId: { $in: orphanIds } }),
+          AlbumItem.deleteMany({ mediaId: { $in: orphanIds } }),
+          Album.updateMany(
+            { coverMediaId: { $in: orphanIds } },
+            { $unset: { coverMediaId: 1 } },
+          ),
+        ]);
+        await Promise.all(
+          orphanIds.flatMap((mid) => [
+            fs.rm(path.resolve(env.THUMBNAIL_CACHE_DIR, req.user!.id, `${String(mid)}.webp`), {
+              force: true,
+            }).catch(() => undefined),
+            fs.rm(
+              path.resolve(env.THUMBNAIL_CACHE_DIR, req.user!.id, 'previews', `${String(mid)}.webp`),
+              { force: true },
+            ).catch(() => undefined),
+          ]),
+        );
+      }
     }
     if (mongoose.connection.models.SyncJob) {
       await mongoose.connection.models.SyncJob.deleteMany({

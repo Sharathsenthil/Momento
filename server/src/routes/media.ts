@@ -192,9 +192,15 @@ router.get('/search', async (req, res, next) => {
 
     if (startDate || endDate) {
       const dateCond: { $gte?: Date; $lte?: Date } = {};
-      if (startDate) dateCond.$gte = new Date(`${startDate}T00:00:00.000Z`);
-      if (endDate) dateCond.$lte = new Date(`${endDate}T23:59:59.999Z`);
-      filter.captureDate = dateCond;
+      if (startDate) {
+        const parsedStart = new Date(`${startDate}T00:00:00.000Z`);
+        if (!Number.isNaN(parsedStart.getTime())) dateCond.$gte = parsedStart;
+      }
+      if (endDate) {
+        const parsedEnd = new Date(`${endDate}T23:59:59.999Z`);
+        if (!Number.isNaN(parsedEnd.getTime())) dateCond.$lte = parsedEnd;
+      }
+      if (dateCond.$gte || dateCond.$lte) filter.captureDate = dateCond;
     } else if (year && Number.isInteger(year)) {
       const startMonth = month && month >= 1 && month <= 12 ? month - 1 : 0;
       const endMonth = month && month >= 1 && month <= 12 ? month : 12;
@@ -321,9 +327,15 @@ router.get('/locations', async (req, res, next) => {
 
     if (startDate || endDate) {
       const dateCond: { $gte?: Date; $lte?: Date } = {};
-      if (startDate) dateCond.$gte = new Date(`${startDate}T00:00:00.000Z`);
-      if (endDate) dateCond.$lte = new Date(`${endDate}T23:59:59.999Z`);
-      filter.captureDate = dateCond;
+      if (startDate) {
+        const parsedStart = new Date(`${startDate}T00:00:00.000Z`);
+        if (!Number.isNaN(parsedStart.getTime())) dateCond.$gte = parsedStart;
+      }
+      if (endDate) {
+        const parsedEnd = new Date(`${endDate}T23:59:59.999Z`);
+        if (!Number.isNaN(parsedEnd.getTime())) dateCond.$lte = parsedEnd;
+      }
+      if (dateCond.$gte || dateCond.$lte) filter.captureDate = dateCond;
     } else if (year && Number.isInteger(year)) {
       filter.captureDate = {
         $gte: new Date(Date.UTC(year, 0, 1)),

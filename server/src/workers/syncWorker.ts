@@ -208,7 +208,8 @@ async function runInitialFolderSync(
     if (visitedFolders.has(currentDriveFolderId)) continue;
     visitedFolders.add(currentDriveFolderId);
 
-    let pageToken: string | undefined = job.checkpointPageToken || undefined;
+    let pageToken: string | undefined =
+      currentDriveFolderId === folder.driveFolderId ? job.checkpointPageToken || undefined : undefined;
     job.checkpointPageToken = undefined;
 
     do {
@@ -264,7 +265,7 @@ async function runInitialFolderSync(
       }
 
       pageToken = listRes.data.nextPageToken || undefined;
-      job.checkpointPageToken = pageToken;
+      job.checkpointPageToken = currentDriveFolderId === folder.driveFolderId ? pageToken : undefined;
       await job.save();
     } while (pageToken);
   }

@@ -27,7 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useSpace } from '@/context/SpaceContext';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, ApiError } from '@/lib/api';
 import type { LinkedFolder, MediaFileItem, SharedFolderSummary } from '@/types';
 
 interface AlbumSummary {
@@ -69,6 +69,7 @@ export function GalleryPage({
   const [showNewAlbumForm, setShowNewAlbumForm] = useState(false);
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [actionBanner, setActionBanner] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const albumMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -168,7 +169,11 @@ export function GalleryPage({
     mutationFn: (mediaId: string) =>
       apiFetch<{ isFavorite: boolean }>(`/api/favorites/${mediaId}/toggle`, { method: 'POST' }),
     onSuccess: () => {
+      setErrorBanner(null);
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
+    },
+    onError: (err) => {
+      setErrorBanner(err instanceof ApiError ? err.message : 'Failed to update favorite status.');
     },
   });
 
@@ -188,6 +193,7 @@ export function GalleryPage({
         body: JSON.stringify({ mediaIds, favorite }),
       }),
     onSuccess: (res) => {
+      setErrorBanner(null);
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
       setSelectionMode(false);
       setSelectedIds(new Set());
@@ -196,6 +202,9 @@ export function GalleryPage({
           ? `Added ${res.count} ${res.count === 1 ? 'item' : 'items'} to Favorites.`
           : `Removed ${res.count} ${res.count === 1 ? 'item' : 'items'} from Favorites.`,
       );
+    },
+    onError: (err) => {
+      setErrorBanner(err instanceof ApiError ? err.message : 'Failed to update favorites.');
     },
   });
 
@@ -216,6 +225,7 @@ export function GalleryPage({
       return { albumTitle, count: mediaIds.length };
     },
     onSuccess: (res) => {
+      setErrorBanner(null);
       queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['album-detail'] });
       setAlbumMenuOpen(false);
@@ -225,6 +235,9 @@ export function GalleryPage({
       setActionBanner(
         `Added ${res.count} ${res.count === 1 ? 'item' : 'items'} to "${res.albumTitle}".`,
       );
+    },
+    onError: (err) => {
+      setErrorBanner(err instanceof ApiError ? err.message : 'Failed to add items to album.');
     },
   });
 
@@ -244,6 +257,7 @@ export function GalleryPage({
       return { albumTitle: created.album.title, count: mediaIds.length };
     },
     onSuccess: (res) => {
+      setErrorBanner(null);
       queryClient.invalidateQueries({ queryKey: ['albums'] });
       setNewAlbumTitle('');
       setAlbumMenuOpen(false);
@@ -254,12 +268,25 @@ export function GalleryPage({
         `Created "${res.albumTitle}" and added ${res.count} ${res.count === 1 ? 'item' : 'items'}.`,
       );
     },
+    onError: (err) => {
+      setErrorBanner(err instanceof ApiError ? err.message : 'Failed to create album.');
+    },
   });
 
   const allItems = useMemo(
     () => mediaQuery.data?.pages.flatMap((p) => p.items) ?? [],
     [mediaQuery.data],
   );
+
+  // Keep viewerIndex valid if list shrinks (e.g. unfavoriting inside Favorites view)
+  useEffect(() => {
+    if (viewerIndex === null) return;
+    if (allItems.length === 0) {
+      setViewerIndex(null);
+    } else if (viewerIndex >= allItems.length) {
+      setViewerIndex(allItems.length - 1);
+    }
+  }, [viewerIndex, allItems.length]);
   const timelineNav = mediaQuery.data?.pages[0]?.timelineNav;
   const totalCount = mediaQuery.data?.pages[0]?.pagination.total ?? 0;
 
@@ -426,6 +453,20 @@ export function GalleryPage({
             onClick={() => setActionBanner(null)}
             className="text-current/70 hover:text-current"
             aria-label="Dismiss"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {errorBanner && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2 text-xs sm:text-sm text-destructive">
+          <span>{errorBanner}</span>
+          <button
+            type="button"
+            onClick={() => setErrorBanner(null)}
+            className="text-current/70 hover:text-current"
+            aria-label="Dismiss error"
           >
             <X className="h-4 w-4" />
           </button>
@@ -626,6 +667,20 @@ export function GalleryPage({
           <Loader2 className="h-5 w-5 animate-spin" />
           Loading your gallery...
         </div>
+      ) : mediaQuery.isError ? (
+        <Card>
+          <CardContent className="py-16 text-center space-y-3">
+            <div className="text-base font-medium text-destructive">Unable to load gallery</div>
+            <p className="text-sm text-muted-foreground max-w-md mx-auto">
+              {mediaQuery.error instanceof ApiError
+                ? mediaQuery.error.message
+                : 'A network or server error occurred while loading your photos.'}
+            </p>
+            <Button type="button" size="sm" onClick={() => mediaQuery.refetch()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
       ) : allItems.length === 0 ? (
         <Card>
           <CardContent className="py-16 text-center space-y-3">

@@ -183,5 +183,105 @@ describe('Phases 4–6 — Timeline, Search, Albums, Favorites, Locations & Sync
     const syncStatus = await agentA.get('/api/sync/status');
     expect(syncStatus.status).toBe(200);
     expect(syncStatus.body.folders).toHaveLength(1);
+
+    // Invalid ObjectIds return clean 404 instead of 500 CastError
+    expect((await agentA.get('/api/media/bad-id/thumbnail')).status).toBe(404);
+    expect((await agentA.get('/api/media/bad-id/content')).status).toBe(404);
+    expect((await agentA.get('/api/folders/browse/bad-id')).status).toBe(404);
+    expect((await agentA.delete('/api/folders/bad-id').set('X-CSRF-Token', csrfA)).status).toBe(404);
+    expect(
+      (await agentA.delete('/api/google-accounts/bad-id').set('X-CSRF-Token', csrfA)).status,
+    ).toBe(404);
+    expect(
+      (await agentA.delete(`/api/albums/${albumId}/items/bad-id`).set('X-CSRF-Token', csrfA)).status,
+    ).toBe(404);
+
+    // Malformed search dates do not throw
+    expect((await agentA.get('/api/media/search?startDate=not-a-date')).status).toBe(200);
+
+    // Same-host LAN/PWA Origin succeeds on CSRF check, while cross-origin rejects with 403
+    const sameHostPost = await agentA
+      .post('/api/favorites/' + m2._id + '/toggle')
+      .set('Host', '192.168.1.50:5173')
+      .set('Origin', 'http://192.168.1.50:5173')
+      .set('X-CSRF-Token', csrfA);
+    expect(sameHostPost.status).toBe(200);
+
+    const crossOriginPost = await agentA
+      .post('/api/favorites/' + m2._id + '/toggle')
+      .set('Host', '192.168.1.50:5173')
+      .set('Origin', 'https://evil.example')
+      .set('X-CSRF-Token', csrfA);
+    expect(crossOriginPost.status).toBe(403);
+
+    // Unlinking folder cascades to clear orphaned album items, favorites, and coverMediaId
+    const unlinkRes = await agentA
+      .delete(`/api/folders/${folderA._id}`)
+      .set('X-CSRF-Token', csrfA);
+    expect(unlinkRes.status).toBe(200);
+    const albumsAfterUnlink = await agentA.get('/api/albums');
+    expect(albumsAfterUnlink.status).toBe(200);
+    expect(albumsAfterUnlink.body.albums[0].itemCount).toBe(0);
+    expect(albumsAfterUnlink.body.albums[0].coverMediaId).toBeUndefined();
+    const favsAfterUnlink = await agentA.get('/api/favorites');
+    expect(favsAfterUnlink.body.favoriteMediaIds).toHaveLength(0);
+  });
+
+  it('paginates and aggregates 5,000+ indexed media records accurately', async () => {
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send({
+      displayName: 'Perf User',
+      email: 'perf5000@example.com',
+      password: 'Password123!',
+    });
+
+    const user = await User.findOne({ email: 'perf5000@example.com' });
+    const acc = await GoogleAccount.create({
+      userId: user!._id,
+      googleUserId: 'ga-perf',
+      email: 'perf@gmail.com',
+      displayName: 'Perf',
+      encryptedRefreshToken: encryptToken('tok'),
+      status: 'active',
+    });
+    const folder = await LinkedFolder.create({
+      userId: user!._id,
+      googleAccountId: acc._id,
+      driveFolderId: 'df-perf',
+      driveFolderName: 'Large Library',
+      displayLabel: 'Large Library',
+    });
+
+    const docs = Array.from({ length: 5000 }, (_, i) => ({
+      userId: user!._id,
+      googleAccountId: acc._id,
+      driveFileId: `perf-file-${i}`,
+      fileName: `IMG_${String(i).padStart(5, '0')}.jpg`,
+      mimeType: 'image/jpeg',
+      mediaType: 'image' as const,
+      fileExtension: 'jpg',
+      fileSize: 1_500_000,
+      captureDate: new Date(Date.UTC(2024, Math.floor(i / 450), (i % 28) + 1, 12, i % 60, 0)),
+      captureDateSource: 'EXIF_DateTimeOriginal' as const,
+      isDateEstimated: false,
+      folderIds: [folder._id],
+    }));
+    await MediaFile.insertMany(docs, { ordered: false });
+
+    const page1 = await agent.get('/api/media/timeline?page=1&limit=60');
+    expect(page1.status).toBe(200);
+    expect(page1.body.items).toHaveLength(60);
+    expect(page1.body.pagination.total).toBe(5000);
+    expect(page1.body.pagination.hasMore).toBe(true);
+    expect(page1.body.timelineNav.length).toBeGreaterThan(0);
+
+    const page50 = await agent.get('/api/media/timeline?page=50&limit=60');
+    expect(page50.status).toBe(200);
+    expect(page50.body.items).toHaveLength(60);
+    expect(page50.body.pagination.hasMore).toBe(true);
+
+    const facets = await agent.get('/api/media/facets');
+    expect(facets.status).toBe(200);
+    expect(facets.body.years).toContain(2024);
   });
 });

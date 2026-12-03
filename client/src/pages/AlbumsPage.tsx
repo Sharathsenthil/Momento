@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useSpace } from '@/context/SpaceContext';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, ApiError } from '@/lib/api';
 
 interface AlbumCard {
   id: string;
@@ -30,6 +30,7 @@ export function AlbumsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const albumsQuery = useQuery({
     queryKey: ['albums', activeSpaceId],
@@ -46,17 +47,25 @@ export function AlbumsPage() {
         body: JSON.stringify({ title, description, spaceId: activeSpaceId || null }),
       }),
     onSuccess: () => {
+      setErrorMsg(null);
       queryClient.invalidateQueries({ queryKey: ['albums'] });
       setTitle('');
       setDescription('');
       setCreateOpen(false);
+    },
+    onError: (err) => {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Failed to create album.');
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/albums/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setErrorMsg(null);
       queryClient.invalidateQueries({ queryKey: ['albums'] });
+    },
+    onError: (err) => {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Failed to delete album.');
     },
   });
 
@@ -85,11 +94,26 @@ export function AlbumsPage() {
         </Button>
       </div>
 
+      {errorMsg && (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
+          {errorMsg}
+        </div>
+      )}
+
       {albumsQuery.isLoading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-8">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading albums...
         </div>
+      ) : albumsQuery.isError ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-3">
+            <div className="text-base font-medium text-destructive">Unable to load albums</div>
+            <Button size="sm" onClick={() => albumsQuery.refetch()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
       ) : albums.length === 0 ? (
         <Card>
           <CardContent className="py-14 text-center space-y-3">
