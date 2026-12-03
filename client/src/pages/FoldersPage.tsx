@@ -63,6 +63,7 @@ export function FoldersPage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState('');
+  const [showSyncHistory, setShowSyncHistory] = useState(false);
 
   const accountsQuery = useQuery({
     queryKey: ['google-accounts'],
@@ -465,37 +466,57 @@ export function FoldersPage() {
 
       {(syncStatus?.recentJobs ?? []).length > 0 && (
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Recent Sync History</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            {syncStatus!.recentJobs.slice(0, 8).map((job) => (
-              <div
-                key={job.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2"
-              >
-                <div className="flex items-center gap-2">
-                  <CheckCircle2
-                    className={cn(
-                      'h-3.5 w-3.5',
-                      job.status === 'completed'
-                        ? 'text-emerald-500'
-                        : job.status === 'failed'
-                          ? 'text-destructive'
-                          : 'text-amber-500',
-                    )}
-                  />
-                  <span className="font-medium capitalize">{job.type}</span>
-                  <Badge variant="outline">{job.status}</Badge>
+          <button
+            type="button"
+            onClick={() => setShowSyncHistory((prev) => !prev)}
+            aria-expanded={showSyncHistory}
+            className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left transition-colors hover:bg-muted/30"
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-base font-semibold leading-none tracking-tight">
+                Recent Sync History
+              </span>
+              <Badge variant="secondary" className="text-[11px]">
+                {Math.min(syncStatus!.recentJobs.length, 8)}
+              </Badge>
+            </div>
+            <ChevronDown
+              className={cn(
+                'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200',
+                showSyncHistory && 'rotate-180',
+              )}
+            />
+          </button>
+          {showSyncHistory && (
+            <CardContent className="space-y-2 border-t pt-4 text-xs">
+              {syncStatus!.recentJobs.slice(0, 8).map((job) => (
+                <div
+                  key={job.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2
+                      className={cn(
+                        'h-3.5 w-3.5',
+                        job.status === 'completed'
+                          ? 'text-emerald-500'
+                          : job.status === 'failed'
+                            ? 'text-destructive'
+                            : 'text-amber-500',
+                      )}
+                    />
+                    <span className="font-medium capitalize">{job.type}</span>
+                    <Badge variant="outline">{job.status}</Badge>
+                  </div>
+                  <div className="text-muted-foreground">
+                    {job.processedCount}/{job.totalDiscovered} processed
+                    {job.failedCount > 0 ? ` · ${job.failedCount} failed` : ''} ·{' '}
+                    {new Date(job.createdAt).toLocaleString()}
+                  </div>
                 </div>
-                <div className="text-muted-foreground">
-                  {job.processedCount}/{job.totalDiscovered} processed
-                  {job.failedCount > 0 ? ` · ${job.failedCount} failed` : ''} ·{' '}
-                  {new Date(job.createdAt).toLocaleString()}
-                </div>
-              </div>
-            ))}
-          </CardContent>
+              ))}
+            </CardContent>
+          )}
         </Card>
       )}
 
