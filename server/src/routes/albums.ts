@@ -26,7 +26,7 @@ const updateAlbumSchema = z.object({
 });
 
 const addItemsSchema = z.object({
-  mediaIds: z.array(z.string().min(1)).min(1).max(200),
+  mediaIds: z.array(z.string().min(1)).min(1).max(500),
 });
 
 const reorderSchema = z.object({
@@ -289,19 +289,23 @@ router.post('/:id/items', async (req, res, next) => {
       .lean();
     let nextOrder = (currentMax?.order ?? -1) + 1;
 
-    for (const m of accessibleMedia) {
-      await AlbumItem.findOneAndUpdate(
-        { albumId: album._id, mediaId: m._id },
-        {
-          $setOnInsert: {
-            userId,
-            albumId: album._id,
-            mediaId: m._id,
-            order: nextOrder++,
-            addedAt: new Date(),
+    if (accessibleMedia.length > 0) {
+      await AlbumItem.bulkWrite(
+        accessibleMedia.map((m) => ({
+          updateOne: {
+            filter: { albumId: album._id, mediaId: m._id },
+            update: {
+              $setOnInsert: {
+                userId,
+                albumId: album._id,
+                mediaId: m._id,
+                order: nextOrder++,
+                addedAt: new Date(),
+              },
+            },
+            upsert: true,
           },
-        },
-        { upsert: true },
+        })),
       );
     }
 

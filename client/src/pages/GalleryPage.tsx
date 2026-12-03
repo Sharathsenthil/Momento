@@ -1,7 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, FolderPlus, Images, Loader2, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import {
+  ArrowUpDown,
+  Check,
+  CheckSquare,
+  FolderPlus,
+  Heart,
+  Images,
+  Loader2,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import {
   countActiveAdvancedFilters,
   DEFAULT_FILTERS,
@@ -13,9 +25,23 @@ import { TimelineGallery, type TimelineNavYear } from '@/components/gallery/Time
 import { MediaViewerModal } from '@/components/viewer/MediaViewerModal';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import type { LinkedFolder, MediaFileItem, SharedFolderSummary } from '@/types';
+
+interface AlbumSummary {
+  id: string;
+  title: string;
+  itemCount: number;
+}
 
 interface MediaListResponse {
   items: MediaFileItem[];
@@ -44,6 +70,11 @@ export function GalleryPage({
   }));
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [albumDialogOpen, setAlbumDialogOpen] = useState(false);
+  const [newAlbumTitle, setNewAlbumTitle] = useState('');
+  const [actionBanner, setActionBanner] = useState<string | null>(null);
 
   useEffect(() => {
     const qParam = searchParams.get('q') || '';
@@ -130,6 +161,88 @@ export function GalleryPage({
     },
   });
 
+  const albumsQuery = useQuery({
+    queryKey: ['albums', activeSpaceId],
+    enabled: albumDialogOpen,
+    queryFn: () =>
+      apiFetch<{ albums: AlbumSummary[] }>(
+        activeSpaceId ? `/api/albums?spaceId=${activeSpaceId}` : '/api/albums',
+      ),
+  });
+
+  const batchFavoriteMutation = useMutation({
+    mutationFn: ({ mediaIds, favorite }: { mediaIds: string[]; favorite: boolean }) =>
+      apiFetch<{ ok: boolean; count: number; favorite: boolean }>('/api/favorites/batch', {
+        method: 'POST',
+        body: JSON.stringify({ mediaIds, favorite }),
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+      setActionBanner(
+        res.favorite
+          ? `Added ${res.count} ${res.count === 1 ? 'item' : 'items'} to Favorites.`
+          : `Removed ${res.count} ${res.count === 1 ? 'item' : 'items'} from Favorites.`,
+      );
+    },
+  });
+
+  const batchAddToAlbumMutation = useMutation({
+    mutationFn: async ({
+      albumId,
+      albumTitle,
+      mediaIds,
+    }: {
+      albumId: string;
+      albumTitle: string;
+      mediaIds: string[];
+    }) => {
+      await apiFetch(`/api/albums/${albumId}/items`, {
+        method: 'POST',
+        body: JSON.stringify({ mediaIds }),
+      });
+      return { albumTitle, count: mediaIds.length };
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
+      queryClient.invalidateQueries({ queryKey: ['album-detail'] });
+      setAlbumDialogOpen(false);
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+      setActionBanner(
+        `Added ${res.count} ${res.count === 1 ? 'item' : 'items'} to "${res.albumTitle}".`,
+      );
+    },
+  });
+
+  const createAndAddAlbumMutation = useMutation({
+    mutationFn: async ({ title: albumTitle, mediaIds }: { title: string; mediaIds: string[] }) => {
+      const created = await apiFetch<{ album: { id: string; title: string } }>('/api/albums', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: albumTitle,
+          spaceId: activeSpaceId || null,
+        }),
+      });
+      await apiFetch(`/api/albums/${created.album.id}/items`, {
+        method: 'POST',
+        body: JSON.stringify({ mediaIds }),
+      });
+      return { albumTitle: created.album.title, count: mediaIds.length };
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
+      setNewAlbumTitle('');
+      setAlbumDialogOpen(false);
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+      setActionBanner(
+        `Created "${res.albumTitle}" and added ${res.count} ${res.count === 1 ? 'item' : 'items'}.`,
+      );
+    },
+  });
+
   const allItems = useMemo(
     () => mediaQuery.data?.pages.flatMap((p) => p.items) ?? [],
     [mediaQuery.data],
@@ -159,6 +272,45 @@ export function GalleryPage({
     favoritesOnly: view === 'favorites' ? false : filters.favoritesOnly,
   });
 
+  const selectedList = Array.from(selectedIds);
+  const allLoadedSelected =
+    allItems.length > 0 && allItems.every((item) => selectedIds.has(item.id));
+
+  const toggleSelectItem = (mediaId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(mediaId)) {
+        next.delete(mediaId);
+      } else {
+        next.add(mediaId);
+      }
+      return next;
+    });
+  };
+
+  const toggleDayItems = (dayMediaIds: string[]) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const everySelected = dayMediaIds.every((id) => next.has(id));
+      for (const id of dayMediaIds) {
+        if (everySelected) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllLoaded = () => {
+    if (allLoadedSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(allItems.map((i) => i.id)));
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -174,6 +326,27 @@ export function GalleryPage({
         </div>
 
         <div className="flex items-center gap-2">
+          {allItems.length > 0 && (
+            <Button
+              type="button"
+              variant={selectionMode ? 'default' : 'outline'}
+              size="sm"
+              className="rounded-full"
+              onClick={() => {
+                setActionBanner(null);
+                if (selectionMode) {
+                  setSelectionMode(false);
+                  setSelectedIds(new Set());
+                } else {
+                  setSelectionMode(true);
+                }
+              }}
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              <span>{selectionMode ? 'Done' : 'Select'}</span>
+            </Button>
+          )}
+
           <Button
             type="button"
             variant={filtersExpanded || activeAdvancedCount > 0 ? 'secondary' : 'outline'}
@@ -227,6 +400,93 @@ export function GalleryPage({
         </div>
       </div>
 
+      {actionBanner && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs sm:text-sm text-emerald-700 dark:text-emerald-300">
+          <div className="flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0" />
+            <span>{actionBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionBanner(null)}
+            className="text-current/70 hover:text-current"
+            aria-label="Dismiss"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {selectionMode && (
+        <div
+          style={{ top: 'calc(4.25rem + env(safe-area-inset-top))' }}
+          className="sticky z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-background/95 backdrop-blur-md px-3.5 py-2.5 shadow-md"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs sm:text-sm font-semibold px-1">
+              {selectedList.length} selected
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-full text-xs"
+              onClick={toggleSelectAllLoaded}
+            >
+              {allLoadedSelected ? 'Deselect All' : 'Select All'}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 rounded-full text-xs"
+              onClick={() => {
+                setSelectionMode(false);
+                setSelectedIds(new Set());
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-full text-xs"
+              disabled={selectedList.length === 0 || batchFavoriteMutation.isPending}
+              onClick={() =>
+                batchFavoriteMutation.mutate({
+                  mediaIds: selectedList,
+                  favorite: view !== 'favorites',
+                })
+              }
+            >
+              <Heart
+                className={
+                  view !== 'favorites'
+                    ? 'h-3.5 w-3.5 text-rose-500 fill-rose-500'
+                    : 'h-3.5 w-3.5'
+                }
+              />
+              <span>{view === 'favorites' ? 'Unfavorite' : 'Favorite'}</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 rounded-full text-xs"
+              disabled={selectedList.length === 0}
+              onClick={() => setAlbumDialogOpen(true)}
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+              <span>Add to Album</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       <SearchFilterBar
         filters={filters}
         onChange={setFilters}
@@ -264,9 +524,12 @@ export function GalleryPage({
           timelineNav={timelineNav}
           hasMore={mediaQuery.hasNextPage}
           isFetchingMore={mediaQuery.isFetchingNextPage}
+          selectionMode={selectionMode}
+          selectedIds={selectedIds}
           onLoadMore={() => mediaQuery.fetchNextPage()}
           onSelectMedia={(idx) => setViewerIndex(idx)}
-          onToggleFavorite={(id) => favoriteMutation.mutate(id)}
+          onToggleSelect={toggleSelectItem}
+          onToggleDaySelect={toggleDayItems}
           onJumpToYearMonth={(yr, mo) =>
             setFilters((prev) => ({
               ...prev,
@@ -276,6 +539,94 @@ export function GalleryPage({
           }
         />
       )}
+
+      <Dialog open={albumDialogOpen} onOpenChange={setAlbumDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Add {selectedList.length} {selectedList.length === 1 ? 'Item' : 'Items'} to Album
+            </DialogTitle>
+            <DialogDescription>
+              Pick an existing album or create a new one below.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newAlbumTitle.trim() || selectedList.length === 0) return;
+                createAndAddAlbumMutation.mutate({
+                  title: newAlbumTitle.trim(),
+                  mediaIds: selectedList,
+                });
+              }}
+              className="flex items-center gap-2"
+            >
+              <Input
+                value={newAlbumTitle}
+                onChange={(e) => setNewAlbumTitle(e.target.value)}
+                placeholder="New album name..."
+                required
+              />
+              <Button
+                type="submit"
+                disabled={
+                  !newAlbumTitle.trim() ||
+                  selectedList.length === 0 ||
+                  createAndAddAlbumMutation.isPending
+                }
+              >
+                {createAndAddAlbumMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+                New Album
+              </Button>
+            </form>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Existing Albums
+              </div>
+              {albumsQuery.isLoading ? (
+                <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading albums...
+                </div>
+              ) : (albumsQuery.data?.albums ?? []).length === 0 ? (
+                <div className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  No existing albums yet. Create your first album above.
+                </div>
+              ) : (
+                <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+                  {albumsQuery.data!.albums.map((alb) => (
+                    <button
+                      key={alb.id}
+                      type="button"
+                      disabled={batchAddToAlbumMutation.isPending}
+                      onClick={() =>
+                        batchAddToAlbumMutation.mutate({
+                          albumId: alb.id,
+                          albumTitle: alb.title,
+                          mediaIds: selectedList,
+                        })
+                      }
+                      className="w-full flex items-center justify-between gap-2 rounded-xl border bg-muted/20 hover:bg-accent px-3.5 py-2.5 text-left text-sm transition-colors"
+                    >
+                      <span className="font-medium truncate">{alb.title}</span>
+                      <span className="text-xs text-muted-foreground shrink-0">
+                        {alb.itemCount} {alb.itemCount === 1 ? 'item' : 'items'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <MediaViewerModal
         items={allItems}

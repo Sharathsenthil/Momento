@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Heart, Loader2, Play } from 'lucide-react';
+import { Check, Loader2, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
 
@@ -21,18 +21,24 @@ export function TimelineGallery({
   timelineNav,
   hasMore,
   isFetchingMore,
+  selectionMode = false,
+  selectedIds,
   onLoadMore,
   onSelectMedia,
-  onToggleFavorite,
+  onToggleSelect,
+  onToggleDaySelect,
   onJumpToYearMonth,
 }: {
   items: MediaFileItem[];
   timelineNav?: TimelineNavYear[];
   hasMore?: boolean;
   isFetchingMore?: boolean;
+  selectionMode?: boolean;
+  selectedIds?: Set<string>;
   onLoadMore?: () => void;
   onSelectMedia: (index: number) => void;
-  onToggleFavorite: (mediaId: string) => void;
+  onToggleSelect?: (mediaId: string) => void;
+  onToggleDaySelect?: (mediaIds: string[]) => void;
   onJumpToYearMonth?: (year: number, month?: number) => void;
 }) {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -126,77 +132,97 @@ export function TimelineGallery({
 
       <div className="flex gap-6 items-start">
         <div className="flex-1 min-w-0 space-y-6">
-          {grouped.map((group) => (
-            <section
-              key={group.key}
-              id={group.monthAnchor}
-              data-year={group.year}
-              style={{ contentVisibility: 'auto', containIntrinsicSize: '260px' }}
-              className="space-y-2.5 scroll-mt-20"
-            >
-              <h2
-                style={{ top: 'calc(4rem + env(safe-area-inset-top))' }}
-                className="sticky z-10 bg-background/95 py-2 text-sm sm:text-base font-semibold tracking-tight text-foreground"
+          {grouped.map((group) => {
+            const groupIds = group.entries.map((e) => e.item.id);
+            const allDaySelected =
+              selectionMode &&
+              groupIds.length > 0 &&
+              groupIds.every((id) => selectedIds?.has(id));
+
+            return (
+              <section
+                key={group.key}
+                id={group.monthAnchor}
+                data-year={group.year}
+                style={{ contentVisibility: 'auto', containIntrinsicSize: '260px' }}
+                className="space-y-2.5 scroll-mt-20"
               >
-                {group.dayLabel}
-              </h2>
-
-              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-7 gap-1 sm:gap-1.5">
-                {group.entries.map(({ item, flatIndex }) => (
-                  <div
-                    key={item.id}
-                    onClick={() => onSelectMedia(flatIndex)}
-                    className="group relative aspect-square overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer"
-                  >
-                  <img
-                    src={`/api/media/${item.id}/thumbnail`}
-                    alt={item.fileName}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
-                  />
-
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-
-                  {item.mediaType === 'video' && (
-                    <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
-                      <Play className="h-3 w-3 fill-white" />
-                      {formatDuration(item.durationSeconds)}
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    aria-label="Toggle favorite"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleFavorite(item.id);
-                    }}
-                    className={cn(
-                      'absolute top-2 left-2 rounded-full p-1.5 transition-opacity',
-                      item.isFavorite
-                        ? 'opacity-100 bg-black/45'
-                        : 'opacity-0 group-hover:opacity-100 bg-black/45 hover:bg-black/70',
-                    )}
-                  >
-                    <Heart
-                      className={cn(
-                        'h-4 w-4',
-                        item.isFavorite ? 'fill-rose-500 text-rose-500' : 'text-white',
-                      )}
-                    />
-                  </button>
-
-                  {item.gps?.city && (
-                    <div className="absolute bottom-2 left-2 right-2 truncate text-[11px] text-white/95 font-medium opacity-0 group-hover:opacity-100 transition-opacity">
-                      {item.gps.city}
-                    </div>
+                <div
+                  style={{ top: 'calc(4rem + env(safe-area-inset-top))' }}
+                  className="sticky z-10 bg-background/95 py-2 flex items-center justify-between gap-2"
+                >
+                  <h2 className="text-sm sm:text-base font-semibold tracking-tight text-foreground">
+                    {group.dayLabel}
+                  </h2>
+                  {selectionMode && onToggleDaySelect && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleDaySelect(groupIds)}
+                      className="text-xs font-medium text-primary hover:underline px-1"
+                    >
+                      {allDaySelected ? 'Unselect day' : 'Select day'}
+                    </button>
                   )}
                 </div>
-              ))}
-            </div>
-          </section>
-        ))}
+
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-7 gap-1 sm:gap-1.5">
+                  {group.entries.map(({ item, flatIndex }) => {
+                    const isSelected = Boolean(selectionMode && selectedIds?.has(item.id));
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() =>
+                          selectionMode ? onToggleSelect?.(item.id) : onSelectMedia(flatIndex)
+                        }
+                        className={cn(
+                          'group relative aspect-square overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer transition-transform duration-150 active:scale-[0.97]',
+                          isSelected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
+                        )}
+                      >
+                        <img
+                          src={`/api/media/${item.id}/thumbnail`}
+                          alt={item.fileName}
+                          loading="lazy"
+                          decoding="async"
+                          className={cn(
+                            'h-full w-full object-cover transition-transform duration-200',
+                            !selectionMode && 'group-hover:scale-[1.03]',
+                            isSelected && 'scale-95 rounded-md',
+                          )}
+                        />
+
+                        {item.mediaType === 'video' && (
+                          <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
+                            <Play className="h-3 w-3 fill-white" />
+                            {formatDuration(item.durationSeconds)}
+                          </div>
+                        )}
+
+                        {selectionMode && (
+                          <div
+                            className={cn(
+                              'absolute top-2 left-2 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow-sm transition-colors',
+                              isSelected
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-white/90 bg-black/35 text-transparent',
+                            )}
+                          >
+                            <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          </div>
+                        )}
+
+                        {!selectionMode && item.gps?.city && (
+                          <div className="hidden sm:block absolute bottom-2 left-2 right-2 truncate text-[11px] text-white/95 font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                            {item.gps.city}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
 
           <div ref={sentinelRef} className="h-10 flex items-center justify-center">
             {isFetchingMore && (
