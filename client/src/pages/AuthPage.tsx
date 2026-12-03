@@ -88,7 +88,13 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
   const isSubmitting = busy || loginMutation.isPending || registerMutation.isPending;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
+    <div
+      style={{
+        paddingTop: 'max(1rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+      }}
+      className="min-h-[100dvh] flex items-center justify-center bg-muted/30 px-4"
+    >
       <Card className="w-full max-w-md border-border/80 shadow-lg">
         <CardHeader className="space-y-2 text-center">
           <img

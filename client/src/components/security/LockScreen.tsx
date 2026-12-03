@@ -37,6 +37,22 @@ export function LockScreen() {
   const [newPinAfterRecovery, setNewPinAfterRecovery] = useState('');
   const [newRecoveryBanner, setNewRecoveryBanner] = useState<string | null>(null);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+
+  // Keep fixed lock container sized to iOS visualViewport when software keyboard opens
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const syncViewport = () => {
+      setViewportHeight(vv.height);
+      if (window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    return () => vv.removeEventListener('resize', syncViewport);
+  }, []);
 
   // Sync cooldown if server already reported a lockout timestamp
   useEffect(() => {
@@ -166,10 +182,14 @@ export function LockScreen() {
   if (newRecoveryBanner) {
     return (
       <div
-        style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-background p-4 overflow-y-auto"
+        style={{
+          height: viewportHeight ? `${viewportHeight}px` : undefined,
+          paddingTop: 'max(1rem, env(safe-area-inset-top))',
+          paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+        }}
+        className="fixed top-0 inset-x-0 h-[100dvh] z-50 flex flex-col items-center bg-background px-4 overflow-y-auto"
       >
-        <Card className="w-full max-w-md shadow-2xl">
+        <Card className="w-full max-w-md shadow-2xl my-auto">
           <CardHeader className="text-center space-y-2">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-500">
               <KeyRound className="h-6 w-6" />
@@ -207,22 +227,28 @@ export function LockScreen() {
 
   return (
     <div
-      style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background px-4 py-6 overflow-y-auto select-none"
+      style={{
+        height: viewportHeight ? `${viewportHeight}px` : undefined,
+        paddingTop: 'max(1rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))',
+      }}
+      className="fixed top-0 inset-x-0 h-[100dvh] z-50 flex flex-col items-center bg-background px-4 overflow-y-auto select-none"
     >
-      <div className="w-full max-w-sm flex flex-col items-center space-y-6">
-        <div className="flex flex-col items-center text-center space-y-2">
-          <img
-            src={resolvedTheme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
-            alt="Momento"
-            className="h-14 w-14 rounded-2xl object-cover shadow-md border border-border/50"
-          />
-          <div className="flex items-center gap-1.5 text-sm font-semibold tracking-tight mt-1">
-            <Lock className="h-4 w-4 text-primary" />
-            <span>Momento Locked</span>
+      <div className="w-full max-w-sm flex flex-col items-center space-y-5 my-auto">
+        {!forgotOpen && (
+          <div className="flex flex-col items-center text-center space-y-2">
+            <img
+              src={resolvedTheme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
+              alt="Momento"
+              className="h-14 w-14 rounded-2xl object-cover shadow-md border border-border/50"
+            />
+            <div className="flex items-center gap-1.5 text-sm font-semibold tracking-tight mt-1">
+              <Lock className="h-4 w-4 text-primary" />
+              <span>Momento Locked</span>
+            </div>
+            {user?.email && <div className="text-xs text-muted-foreground">{user.email}</div>}
           </div>
-          {user?.email && <div className="text-xs text-muted-foreground">{user.email}</div>}
-        </div>
+        )}
 
         {!forgotOpen ? (
           <>
@@ -276,7 +302,7 @@ export function LockScreen() {
                   type="button"
                   disabled={verifyMutation.isPending || cooldownSeconds > 0}
                   onClick={() => handleDigit(n)}
-                  className="h-16 w-16 sm:h-[68px] sm:w-[68px] rounded-full border bg-card hover:bg-accent active:scale-95 active:bg-primary/15 text-2xl font-medium transition-all flex items-center justify-center shadow-xs disabled:opacity-40"
+                  className="touch-manipulation h-16 w-16 sm:h-[68px] sm:w-[68px] rounded-full border bg-card hover:bg-accent active:scale-95 active:bg-primary/15 text-2xl font-medium transition-all flex items-center justify-center shadow-xs disabled:opacity-40"
                 >
                   {n}
                 </button>
@@ -289,7 +315,7 @@ export function LockScreen() {
                   setErrorMsg(null);
                 }}
                 disabled={!digits || verifyMutation.isPending}
-                className="h-16 w-16 sm:h-[68px] sm:w-[68px] rounded-full text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-30 flex items-center justify-center"
+                className="touch-manipulation h-16 w-16 sm:h-[68px] sm:w-[68px] rounded-full text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-30 flex items-center justify-center"
               >
                 Clear
               </button>
@@ -298,7 +324,7 @@ export function LockScreen() {
                 type="button"
                 disabled={verifyMutation.isPending || cooldownSeconds > 0}
                 onClick={() => handleDigit('0')}
-                className="h-16 w-16 sm:h-[68px] sm:w-[68px] rounded-full border bg-card hover:bg-accent active:scale-95 active:bg-primary/15 text-2xl font-medium transition-all flex items-center justify-center shadow-xs disabled:opacity-40"
+                className="touch-manipulation h-16 w-16 sm:h-[68px] sm:w-[68px] rounded-full border bg-card hover:bg-accent active:scale-95 active:bg-primary/15 text-2xl font-medium transition-all flex items-center justify-center shadow-xs disabled:opacity-40"
               >
                 0
               </button>
@@ -308,7 +334,7 @@ export function LockScreen() {
                 aria-label="Delete digit"
                 disabled={!digits || verifyMutation.isPending}
                 onClick={handleBackspace}
-                className="h-16 w-16 sm:h-[68px] sm:w-[68px] rounded-full text-muted-foreground hover:text-foreground active:scale-95 disabled:opacity-30 flex items-center justify-center"
+                className="touch-manipulation h-16 w-16 sm:h-[68px] sm:w-[68px] rounded-full text-muted-foreground hover:text-foreground active:scale-95 disabled:opacity-30 flex items-center justify-center"
               >
                 <Delete className="h-6 w-6" />
               </button>
