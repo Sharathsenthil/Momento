@@ -182,7 +182,11 @@ export function MediaViewerModal({
   return (
     <div className="fixed inset-0 z-50 bg-black/95 text-white flex flex-col">
       {/* Top Toolbar */}
-      <div className="h-14 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
+      <div
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        className="px-4 border-b border-white/10 shrink-0"
+      >
+        <div className="h-14 flex items-center justify-between">
         <div className="flex items-center gap-3 min-w-0">
           <Button
             variant="ghost"
@@ -335,6 +339,7 @@ export function MediaViewerModal({
           >
             <Info className="h-4 w-4" />
           </Button>
+        </div>
         </div>
       </div>
 

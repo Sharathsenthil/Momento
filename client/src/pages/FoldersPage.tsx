@@ -236,8 +236,8 @@ export function FoldersPage() {
         <div className="grid gap-3">
           {folders.map((folder) => (
             <Card key={folder.id}>
-              <CardContent className="p-4 flex flex-wrap items-center justify-between gap-4">
-                <div className="space-y-1 min-w-0 flex-1">
+              <CardContent className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1.5 min-w-0 flex-1">
                   {editingId === folder.id ? (
                     <div className="flex items-center gap-2 max-w-sm">
                       <Input
@@ -261,7 +261,7 @@ export function FoldersPage() {
                       </Button>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Link
                         to={`/folders/${folder.id}`}
                         className="font-medium truncate hover:underline"
@@ -274,6 +274,7 @@ export function FoldersPage() {
                         </span>
                       )}
                       <Badge
+                        className="whitespace-nowrap"
                         variant={
                           folder.syncStatus === 'completed'
                             ? 'success'
@@ -285,12 +286,14 @@ export function FoldersPage() {
                         {folder.syncStatus}
                       </Badge>
                       {folder.spaceName ? (
-                        <Badge variant="default" className="gap-1">
+                        <Badge variant="default" className="gap-1 whitespace-nowrap">
                           <Users className="h-3 w-3" />
                           Shared: {folder.spaceName}
                         </Badge>
                       ) : (
-                        <Badge variant="outline">Private</Badge>
+                        <Badge variant="outline" className="whitespace-nowrap">
+                          Private
+                        </Badge>
                       )}
                     </div>
                   )}
@@ -315,7 +318,7 @@ export function FoldersPage() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t md:border-t-0 md:pt-0 shrink-0">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button

@@ -142,7 +142,7 @@ export function ConnectedAccountsPage() {
         <div className="grid gap-4">
           {accounts.map((acc) => (
             <Card key={acc.id}>
-              <CardContent className="p-5 flex flex-wrap items-center justify-between gap-4">
+              <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5">
                   <Avatar className="h-11 w-11">
                     {acc.avatarUrl && <AvatarImage src={acc.avatarUrl} alt={acc.displayName} />}

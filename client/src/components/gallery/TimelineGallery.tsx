@@ -134,7 +134,10 @@ export function TimelineGallery({
               style={{ contentVisibility: 'auto', containIntrinsicSize: '260px' }}
               className="space-y-2.5 scroll-mt-20"
             >
-              <h2 className="sticky top-16 z-10 bg-background/95 backdrop-blur py-2 text-sm sm:text-base font-semibold tracking-tight text-foreground">
+              <h2
+                style={{ top: 'calc(4rem + env(safe-area-inset-top))' }}
+                className="sticky z-10 bg-background/95 backdrop-blur py-2 text-sm sm:text-base font-semibold tracking-tight text-foreground"
+              >
                 {group.dayLabel}
               </h2>
 

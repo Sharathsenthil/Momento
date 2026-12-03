@@ -301,11 +301,15 @@ export function AppShell() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative z-10 w-72 max-w-[85vw] bg-background border-r h-full shadow-2xl">
+          <aside
+            style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
+            className="relative z-10 w-72 max-w-[85vw] bg-background border-r h-full shadow-2xl"
+          >
             <Button
               variant="ghost"
               size="icon"
               className="absolute right-3 top-4"
+              style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}
               onClick={() => setMobileMenuOpen(false)}
             >
               <X className="h-4 w-4" />
@@ -317,7 +321,11 @@ export function AppShell() {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 border-b bg-background/95 backdrop-blur px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-3">
+        <header
+          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+          className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur px-3 sm:px-5 lg:px-8"
+        >
+          <div className="h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-2xl">
             <Button
               variant="ghost"
@@ -410,6 +418,7 @@ export function AppShell() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          </div>
           </div>
         </header>
 
