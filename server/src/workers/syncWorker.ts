@@ -269,10 +269,19 @@ async function runInitialFolderSync(
     } while (pageToken);
   }
 
+  const subfolderDriveIds = Array.from(visitedFolders).filter((id) => id !== folder.driveFolderId);
+
   await refreshFolderCounts(folder._id);
   await LinkedFolder.updateOne(
     { _id: folder._id },
-    { $set: { syncStatus: 'completed', lastSyncedAt: new Date(), lastError: undefined } },
+    {
+      $set: {
+        subfolderDriveIds,
+        syncStatus: 'completed',
+        lastSyncedAt: new Date(),
+        lastError: undefined,
+      },
+    },
   );
 }
 
@@ -291,7 +300,13 @@ async function runIncrementalAccountSync(
     return;
   }
 
-  const folderByDriveId = new Map(linkedFolders.map((f) => [f.driveFolderId, f]));
+  const folderByDriveId = new Map<string, ILinkedFolder>();
+  for (const f of linkedFolders) {
+    folderByDriveId.set(f.driveFolderId, f);
+    for (const subId of f.subfolderDriveIds || []) {
+      folderByDriveId.set(subId, f);
+    }
+  }
   let pageToken: string | undefined = account.changesStartPageToken;
   let newStartPageToken: string | undefined;
 
@@ -328,11 +343,21 @@ async function runIncrementalAccountSync(
         driveFileId: change.fileId,
       });
 
-      const targetFolderId = matchingParent
-        ? folderByDriveId.get(matchingParent)!._id
-        : existingMedia?.folderIds[0];
+      const targetFolder = matchingParent ? folderByDriveId.get(matchingParent) : undefined;
+      const targetFolderId = targetFolder?._id ?? existingMedia?.folderIds[0];
 
       if (!targetFolderId) continue;
+
+      // Track newly created subfolders inside linked/shared folders
+      if (file.mimeType === 'application/vnd.google-apps.folder' && file.id && targetFolder) {
+        folderByDriveId.set(file.id, targetFolder);
+        await LinkedFolder.updateOne(
+          { _id: targetFolder._id },
+          { $addToSet: { subfolderDriveIds: file.id } },
+        );
+        continue;
+      }
+
       if (!classifyDriveMedia(file.mimeType, file.name)) continue;
 
       job.totalDiscovered += 1;

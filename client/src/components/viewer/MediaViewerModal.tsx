@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
@@ -56,6 +57,7 @@ export function MediaViewerModal({
   onToggleFavorite: (mediaId: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { activeSpaceId } = useSpace();
   const [showInfo, setShowInfo] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -74,9 +76,12 @@ export function MediaViewerModal({
   const item = currentIndex !== null ? items[currentIndex] : undefined;
 
   const albumsQuery = useQuery({
-    queryKey: ['albums'],
+    queryKey: ['albums', activeSpaceId],
     enabled: Boolean(item) && albumPickerOpen,
-    queryFn: () => apiFetch<{ albums: AlbumSummary[] }>('/api/albums'),
+    queryFn: () =>
+      apiFetch<{ albums: AlbumSummary[] }>(
+        activeSpaceId ? `/api/albums?spaceId=${activeSpaceId}` : '/api/albums',
+      ),
   });
 
   const addToAlbumMutation = useMutation({

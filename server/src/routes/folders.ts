@@ -5,7 +5,10 @@ import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
 import { GoogleAccount } from '../models/GoogleAccount.js';
 import { LinkedFolder } from '../models/LinkedFolder.js';
+import { Space } from '../models/Space.js';
+import { User } from '../models/User.js';
 import { listDriveFolders } from '../services/driveClient.js';
+import { assertSpaceMembership } from '../services/spaceAccess.js';
 import { recordAuditLog } from '../utils/audit.js';
 import { enqueueUserSync } from '../workers/syncWorker.js';
 
@@ -13,6 +16,7 @@ const router = Router();
 
 const linkFoldersSchema = z.object({
   googleAccountId: z.string().min(1),
+  spaceId: z.string().nullable().optional(),
   folders: z
     .array(
       z.object({
@@ -29,6 +33,7 @@ const linkFoldersSchema = z.object({
 const updateFolderSchema = z.object({
   displayLabel: z.string().trim().min(1).max(120).optional(),
   syncEnabled: z.boolean().optional(),
+  spaceId: z.string().nullable().optional(),
 });
 
 router.use(requireAuth);
@@ -76,14 +81,63 @@ router.get('/browse/:accountId', async (req, res, next) => {
 
 router.get('/', async (req, res, next) => {
   try {
+    const spaceIdParam = typeof req.query.spaceId === 'string' ? req.query.spaceId : undefined;
     const folders = await LinkedFolder.find({ userId: req.user!.id }).sort({ linkedAt: -1 });
     const accounts = await GoogleAccount.find({ userId: req.user!.id })
       .select('_id email')
       .lean();
     const emailById = new Map(accounts.map((a) => [String(a._id), a.email]));
 
+    const spaceIds = Array.from(
+      new Set(folders.map((f) => f.spaceId).filter((id): id is mongoose.Types.ObjectId => Boolean(id))),
+    );
+    const spaces = await Space.find({ _id: { $in: spaceIds } }).select('_id name').lean();
+    const spaceNameById = new Map(spaces.map((s) => [String(s._id), s.name]));
+
+    let sharedFolders: {
+      id: string;
+      displayLabel: string;
+      driveFolderName: string;
+      imageCount: number;
+      videoCount: number;
+      syncStatus: string;
+      lastSyncedAt?: Date;
+      ownerName: string;
+      isMine: boolean;
+      spaceId: string;
+      spaceName: string;
+    }[] = [];
+
+    if (spaceIdParam) {
+      const { space } = await assertSpaceMembership(spaceIdParam, req.user!.id);
+      const spFolders = await LinkedFolder.find({ spaceId: space._id }).sort({ linkedAt: -1 }).lean();
+      const ownerIds = Array.from(new Set(spFolders.map((f) => String(f.userId))));
+      const owners = await User.find({ _id: { $in: ownerIds } }).select('_id displayName').lean();
+      const ownerMap = new Map(owners.map((o) => [String(o._id), o.displayName]));
+
+      sharedFolders = spFolders.map((f) => ({
+        id: String(f._id),
+        displayLabel: f.displayLabel,
+        driveFolderName: f.driveFolderName,
+        imageCount: f.imageCount,
+        videoCount: f.videoCount,
+        syncStatus: f.syncStatus,
+        lastSyncedAt: f.lastSyncedAt,
+        ownerName: ownerMap.get(String(f.userId)) || 'Collaborator',
+        isMine: String(f.userId) === req.user!.id,
+        spaceId: String(space._id),
+        spaceName: space.name,
+      }));
+    }
+
     res.json({
-      folders: folders.map((f) => f.toDTO(emailById.get(String(f.googleAccountId)))),
+      folders: folders.map((f) =>
+        f.toDTO(
+          emailById.get(String(f.googleAccountId)),
+          f.spaceId ? spaceNameById.get(String(f.spaceId)) : undefined,
+        ),
+      ),
+      sharedFolders,
     });
   } catch (err) {
     next(err);
@@ -99,6 +153,17 @@ router.post('/', async (req, res, next) => {
     });
     if (!account) {
       throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Connected Google account not found');
+    }
+
+    let targetSpaceId: mongoose.Types.ObjectId | undefined;
+    let targetSpaceName: string | undefined;
+    if (data.spaceId) {
+      const { space } = await assertSpaceMembership(data.spaceId, req.user!.id, [
+        'owner',
+        'contributor',
+      ]);
+      targetSpaceId = space._id;
+      targetSpaceName = space.name;
     }
 
     const createdOrUpdated = [];
@@ -117,6 +182,7 @@ router.post('/', async (req, res, next) => {
             driveFolderName: item.driveFolderName,
             displayLabel: item.displayLabel || item.driveFolderName,
             parentDriveFolderId: item.parentDriveFolderId,
+            ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
             syncEnabled: true,
             syncStatus: 'idle',
             linkedAt: new Date(),
@@ -124,7 +190,7 @@ router.post('/', async (req, res, next) => {
         },
         { upsert: true, new: true },
       );
-      createdOrUpdated.push(folder.toDTO(account.email));
+      createdOrUpdated.push(folder.toDTO(account.email, targetSpaceName));
     }
 
     await recordAuditLog({
@@ -157,9 +223,25 @@ router.patch('/:id', async (req, res, next) => {
 
     if (data.displayLabel !== undefined) folder.displayLabel = data.displayLabel;
     if (data.syncEnabled !== undefined) folder.syncEnabled = data.syncEnabled;
+
+    let spaceName: string | undefined;
+    if (data.spaceId === null) {
+      folder.spaceId = undefined;
+    } else if (typeof data.spaceId === 'string' && data.spaceId.trim()) {
+      const { space } = await assertSpaceMembership(data.spaceId, req.user!.id, [
+        'owner',
+        'contributor',
+      ]);
+      folder.spaceId = space._id;
+      spaceName = space.name;
+    } else if (folder.spaceId) {
+      const sp = await Space.findById(folder.spaceId).select('name').lean();
+      spaceName = sp?.name;
+    }
+
     await folder.save();
 
-    res.json({ folder: folder.toDTO() });
+    res.json({ folder: folder.toDTO(undefined, spaceName) });
   } catch (err) {
     next(err);
   }

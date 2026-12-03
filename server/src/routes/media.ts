@@ -3,8 +3,8 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
 import { Favorite } from '../models/Favorite.js';
-import { LinkedFolder } from '../models/LinkedFolder.js';
 import { MediaFile, type IMediaFile } from '../models/MediaFile.js';
+import { canUserAccessMedia, resolveMediaScope } from '../services/spaceAccess.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -45,33 +45,33 @@ function serializeMedia(
   };
 }
 
-async function getUserContextMaps(userId: mongoose.Types.ObjectId) {
-  const [favorites, folders] = await Promise.all([
-    Favorite.find({ userId }).select('mediaId').lean(),
-    LinkedFolder.find({ userId }).select('_id displayLabel').lean(),
+async function getUserContextMaps(userId: string, spaceId?: string) {
+  const userObjId = new mongoose.Types.ObjectId(userId);
+  const [favorites, scope] = await Promise.all([
+    Favorite.find({ userId: userObjId }).select('mediaId').lean(),
+    resolveMediaScope(userId, spaceId),
   ]);
   const favoriteSet = new Set(favorites.map((f) => String(f.mediaId)));
-  const folderNameMap = new Map(folders.map((f) => [String(f._id), f.displayLabel]));
-  return { favoriteSet, folderNameMap };
+  return { favoriteSet, ...scope };
 }
 
 router.get('/timeline', async (req, res, next) => {
   try {
-    const userId = new mongoose.Types.ObjectId(req.user!.id);
     const sortDir = req.query.sort === 'asc' ? 1 : -1;
     const view = typeof req.query.view === 'string' ? req.query.view : 'all';
+    const spaceId = typeof req.query.spaceId === 'string' && req.query.spaceId ? req.query.spaceId : undefined;
     const folderId = typeof req.query.folderId === 'string' ? req.query.folderId : undefined;
     const year = req.query.year ? Number(req.query.year) : undefined;
     const month = req.query.month ? Number(req.query.month) : undefined;
     const page = Math.max(1, Number(req.query.page || 1));
     const limit = Math.min(120, Math.max(12, Number(req.query.limit || 60)));
 
-    const { favoriteSet, folderNameMap } = await getUserContextMaps(userId);
+    const { favoriteSet, folderNameMap, baseFilter, spaceFolderIds } = await getUserContextMaps(
+      req.user!.id,
+      spaceId,
+    );
 
-    const filter: FilterQuery<IMediaFile> = {
-      userId,
-      isTrashedInDrive: { $ne: true },
-    };
+    const filter: FilterQuery<IMediaFile> = { ...baseFilter };
 
     if (view === 'videos') {
       filter.mediaType = 'video';
@@ -82,7 +82,12 @@ router.get('/timeline', async (req, res, next) => {
     }
 
     if (folderId && mongoose.isValidObjectId(folderId)) {
-      filter.folderIds = new mongoose.Types.ObjectId(folderId);
+      const fid = new mongoose.Types.ObjectId(folderId);
+      if (spaceFolderIds && !spaceFolderIds.some((id) => String(id) === folderId)) {
+        filter.folderIds = { $in: [] };
+      } else {
+        filter.folderIds = fid;
+      }
     }
 
     if (year && Number.isInteger(year)) {
@@ -108,7 +113,7 @@ router.get('/timeline', async (req, res, next) => {
       page === 1 ? MediaFile.countDocuments(filter) : Promise.resolve(undefined),
       page === 1
         ? MediaFile.aggregate([
-            { $match: { userId, isTrashedInDrive: { $ne: true } } },
+            { $match: baseFilter },
             {
               $group: {
                 _id: {
@@ -158,13 +163,13 @@ router.get('/timeline', async (req, res, next) => {
 
 router.get('/search', async (req, res, next) => {
   try {
-    const userId = new mongoose.Types.ObjectId(req.user!.id);
-    const { favoriteSet, folderNameMap } = await getUserContextMaps(userId);
+    const spaceId = typeof req.query.spaceId === 'string' && req.query.spaceId ? req.query.spaceId : undefined;
+    const { favoriteSet, folderNameMap, baseFilter, spaceFolderIds } = await getUserContextMaps(
+      req.user!.id,
+      spaceId,
+    );
 
-    const filter: FilterQuery<IMediaFile> = {
-      userId,
-      isTrashedInDrive: { $ne: true },
-    };
+    const filter: FilterQuery<IMediaFile> = { ...baseFilter };
 
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (q) {
@@ -232,7 +237,12 @@ router.get('/search', async (req, res, next) => {
       filter.mediaType = req.query.mediaType;
     }
     if (typeof req.query.folderId === 'string' && mongoose.isValidObjectId(req.query.folderId)) {
-      filter.folderIds = new mongoose.Types.ObjectId(req.query.folderId);
+      const fid = new mongoose.Types.ObjectId(req.query.folderId);
+      if (spaceFolderIds && !spaceFolderIds.some((id) => String(id) === req.query.folderId)) {
+        filter.folderIds = { $in: [] };
+      } else {
+        filter.folderIds = fid;
+      }
     }
     if (req.query.favoritesOnly === 'true') {
       filter._id = {
@@ -264,8 +274,8 @@ router.get('/search', async (req, res, next) => {
 
 router.get('/facets', async (req, res, next) => {
   try {
-    const userId = new mongoose.Types.ObjectId(req.user!.id);
-    const match = { userId, isTrashedInDrive: { $ne: true } };
+    const spaceId = typeof req.query.spaceId === 'string' && req.query.spaceId ? req.query.spaceId : undefined;
+    const { baseFilter: match } = await resolveMediaScope(req.user!.id, spaceId);
 
     const [years, countries, cities, cameraModels, formats] = await Promise.all([
       MediaFile.aggregate([
@@ -293,12 +303,14 @@ router.get('/facets', async (req, res, next) => {
 
 router.get('/locations', async (req, res, next) => {
   try {
-    const userId = new mongoose.Types.ObjectId(req.user!.id);
-    const { favoriteSet, folderNameMap } = await getUserContextMaps(userId);
+    const spaceId = typeof req.query.spaceId === 'string' && req.query.spaceId ? req.query.spaceId : undefined;
+    const { favoriteSet, folderNameMap, baseFilter } = await getUserContextMaps(
+      req.user!.id,
+      spaceId,
+    );
 
     const filter: FilterQuery<IMediaFile> = {
-      userId,
-      isTrashedInDrive: { $ne: true },
+      ...baseFilter,
       'gps.latitude': { $ne: null },
       'gps.longitude': { $ne: null },
     };
@@ -363,12 +375,12 @@ router.get('/:id', async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
-    const userId = new mongoose.Types.ObjectId(req.user!.id);
-    const doc = await MediaFile.findOne({ _id: req.params.id, userId }).lean();
-    if (!doc) {
+    const doc = await MediaFile.findById(req.params.id).lean();
+    if (!doc || !(await canUserAccessMedia(req.user!.id, doc))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
-    const { favoriteSet, folderNameMap } = await getUserContextMaps(userId);
+    const spaceId = typeof req.query.spaceId === 'string' && req.query.spaceId ? req.query.spaceId : undefined;
+    const { favoriteSet, folderNameMap } = await getUserContextMaps(req.user!.id, spaceId);
     res.json({ item: serializeMedia(doc, favoriteSet, folderNameMap) });
   } catch (err) {
     next(err);

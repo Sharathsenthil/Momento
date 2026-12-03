@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
 import { Favorite } from '../models/Favorite.js';
 import { MediaFile } from '../models/MediaFile.js';
+import { canUserAccessMedia } from '../services/spaceAccess.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -31,8 +32,8 @@ router.post('/:mediaId/toggle', async (req, res, next) => {
     const userId = new mongoose.Types.ObjectId(req.user!.id);
     const mediaId = new mongoose.Types.ObjectId(req.params.mediaId);
 
-    const media = await MediaFile.findOne({ _id: mediaId, userId }).select('_id').lean();
-    if (!media) {
+    const media = await MediaFile.findById(mediaId).select('_id userId folderIds').lean();
+    if (!media || !(await canUserAccessMedia(req.user!.id, media))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
 

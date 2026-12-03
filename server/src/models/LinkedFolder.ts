@@ -9,6 +9,8 @@ export interface ILinkedFolder extends Document {
   driveFolderName: string;
   displayLabel: string;
   parentDriveFolderId?: string;
+  spaceId?: mongoose.Types.ObjectId;
+  subfolderDriveIds: string[];
   syncEnabled: boolean;
   syncStatus: FolderSyncStatus;
   lastSyncedAt?: Date;
@@ -17,7 +19,7 @@ export interface ILinkedFolder extends Document {
   videoCount: number;
   linkedAt: Date;
   updatedAt: Date;
-  toDTO(googleAccountEmail?: string): {
+  toDTO(googleAccountEmail?: string, spaceName?: string): {
     id: string;
     googleAccountId: string;
     googleAccountEmail?: string;
@@ -25,6 +27,8 @@ export interface ILinkedFolder extends Document {
     driveFolderName: string;
     displayLabel: string;
     parentDriveFolderId?: string;
+    spaceId?: string;
+    spaceName?: string;
     syncEnabled: boolean;
     syncStatus: FolderSyncStatus;
     lastSyncedAt?: Date;
@@ -48,6 +52,8 @@ const linkedFolderSchema = new Schema<ILinkedFolder>(
     driveFolderName: { type: String, required: true, trim: true },
     displayLabel: { type: String, required: true, trim: true, maxlength: 120 },
     parentDriveFolderId: { type: String },
+    spaceId: { type: Schema.Types.ObjectId, ref: 'Space', index: true },
+    subfolderDriveIds: { type: [String], default: [] },
     syncEnabled: { type: Boolean, default: true },
     syncStatus: {
       type: String,
@@ -65,7 +71,10 @@ const linkedFolderSchema = new Schema<ILinkedFolder>(
 
 linkedFolderSchema.index({ userId: 1, googleAccountId: 1, driveFolderId: 1 }, { unique: true });
 
-linkedFolderSchema.methods.toDTO = function toDTO(googleAccountEmail?: string) {
+linkedFolderSchema.methods.toDTO = function toDTO(
+  googleAccountEmail?: string,
+  spaceName?: string,
+) {
   return {
     id: String(this._id),
     googleAccountId: String(this.googleAccountId),
@@ -74,6 +83,8 @@ linkedFolderSchema.methods.toDTO = function toDTO(googleAccountEmail?: string) {
     driveFolderName: this.driveFolderName,
     displayLabel: this.displayLabel,
     parentDriveFolderId: this.parentDriveFolderId,
+    spaceId: this.spaceId ? String(this.spaceId) : undefined,
+    spaceName,
     syncEnabled: this.syncEnabled,
     syncStatus: this.syncStatus,
     lastSyncedAt: this.lastSyncedAt,

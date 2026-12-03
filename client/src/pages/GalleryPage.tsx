@@ -12,8 +12,9 @@ import { TimelineGallery, type TimelineNavYear } from '@/components/gallery/Time
 import { MediaViewerModal } from '@/components/viewer/MediaViewerModal';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
-import type { LinkedFolder, MediaFileItem } from '@/types';
+import type { LinkedFolder, MediaFileItem, SharedFolderSummary } from '@/types';
 
 interface MediaListResponse {
   items: MediaFileItem[];
@@ -31,6 +32,7 @@ export function GalleryPage({
   const { folderId: routeFolderId } = useParams();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const { activeSpaceId, activeSpace } = useSpace();
 
   const [filters, setFilters] = useState<SearchFilters>(() => ({
     ...DEFAULT_FILTERS,
@@ -53,13 +55,19 @@ export function GalleryPage({
   }, [searchParams, routeFolderId, view]);
 
   const foldersQuery = useQuery({
-    queryKey: ['folders'],
-    queryFn: () => apiFetch<{ folders: LinkedFolder[] }>('/api/folders'),
+    queryKey: ['folders', activeSpaceId],
+    queryFn: () =>
+      apiFetch<{ folders: LinkedFolder[]; sharedFolders?: SharedFolderSummary[] }>(
+        activeSpaceId ? `/api/folders?spaceId=${activeSpaceId}` : '/api/folders',
+      ),
   });
 
   const facetsQuery = useQuery({
-    queryKey: ['media-facets'],
-    queryFn: () => apiFetch<FacetOptions>('/api/media/facets'),
+    queryKey: ['media-facets', activeSpaceId],
+    queryFn: () =>
+      apiFetch<FacetOptions>(
+        activeSpaceId ? `/api/media/facets?spaceId=${activeSpaceId}` : '/api/media/facets',
+      ),
   });
 
   const isSearchActive = Boolean(
@@ -79,7 +87,7 @@ export function GalleryPage({
   const apiView = view === 'timeline' ? 'all' : view;
 
   const mediaQuery = useInfiniteQuery({
-    queryKey: ['media-gallery', apiView, routeFolderId, filters, isSearchActive],
+    queryKey: ['media-gallery', apiView, activeSpaceId, routeFolderId, filters, isSearchActive],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({
@@ -87,6 +95,7 @@ export function GalleryPage({
         limit: '60',
         sort: filters.sort,
       });
+      if (activeSpaceId) params.set('spaceId', activeSpaceId);
 
       if (isSearchActive) {
         if (filters.q.trim()) params.set('q', filters.q.trim());
@@ -126,13 +135,32 @@ export function GalleryPage({
   const timelineNav = mediaQuery.data?.pages[0]?.timelineNav;
   const totalCount = mediaQuery.data?.pages[0]?.pagination.total ?? 0;
 
+  const folderOptions: LinkedFolder[] = activeSpaceId
+    ? (foldersQuery.data?.sharedFolders ?? []).map((sf) => ({
+        id: sf.id,
+        googleAccountId: '',
+        driveFolderId: '',
+        driveFolderName: sf.driveFolderName,
+        displayLabel: `${sf.displayLabel} (${sf.isMine ? 'You' : sf.ownerName})`,
+        syncEnabled: true,
+        syncStatus: sf.syncStatus as LinkedFolder['syncStatus'],
+        imageCount: sf.imageCount,
+        videoCount: sf.videoCount,
+        linkedAt: '',
+      }))
+    : (foldersQuery.data?.folders ?? []);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {title}
+            {activeSpace ? ` · ${activeSpace.name}` : ''}
+          </h1>
           <p className="text-xs text-muted-foreground">
-            {totalCount} {totalCount === 1 ? 'item' : 'items'} indexed from Google Drive
+            {totalCount} {totalCount === 1 ? 'item' : 'items'}{' '}
+            {activeSpace ? `shared in ${activeSpace.name}` : 'indexed from Google Drive'}
           </p>
         </div>
       </div>
@@ -141,7 +169,7 @@ export function GalleryPage({
         filters={filters}
         onChange={setFilters}
         facets={facetsQuery.data}
-        folders={foldersQuery.data?.folders ?? []}
+        folders={folderOptions}
       />
 
       {mediaQuery.isLoading ? (

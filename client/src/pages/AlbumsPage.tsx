@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 
 interface AlbumCard {
@@ -25,20 +26,24 @@ interface AlbumCard {
 
 export function AlbumsPage() {
   const queryClient = useQueryClient();
+  const { activeSpaceId, activeSpace } = useSpace();
   const [createOpen, setCreateOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
 
   const albumsQuery = useQuery({
-    queryKey: ['albums'],
-    queryFn: () => apiFetch<{ albums: AlbumCard[] }>('/api/albums'),
+    queryKey: ['albums', activeSpaceId],
+    queryFn: () =>
+      apiFetch<{ albums: AlbumCard[] }>(
+        activeSpaceId ? `/api/albums?spaceId=${activeSpaceId}` : '/api/albums',
+      ),
   });
 
   const createMutation = useMutation({
     mutationFn: () =>
       apiFetch('/api/albums', {
         method: 'POST',
-        body: JSON.stringify({ title, description }),
+        body: JSON.stringify({ title, description, spaceId: activeSpaceId || null }),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['albums'] });
@@ -67,7 +72,9 @@ export function AlbumsPage() {
     <div className="max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Albums</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Albums{activeSpace ? ` · ${activeSpace.name}` : ''}
+          </h1>
           <p className="text-sm text-muted-foreground">
             Virtual albums referencing your Google Drive photos without duplicating original files.
           </p>

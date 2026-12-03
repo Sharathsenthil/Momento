@@ -9,6 +9,7 @@ import { AppError } from '../middleware/security.js';
 import { GoogleAccount } from '../models/GoogleAccount.js';
 import { MediaFile } from '../models/MediaFile.js';
 import { getDriveClientForAccount, withRetry } from '../services/driveClient.js';
+import { canUserAccessMedia } from '../services/spaceAccess.js';
 
 const router = Router();
 
@@ -16,18 +17,16 @@ router.use(requireAuth);
 
 router.get('/:id/thumbnail', async (req, res, next) => {
   try {
-    const media = await MediaFile.findOne({
-      _id: req.params.id,
-      userId: req.user!.id,
-    });
+    const media = await MediaFile.findById(req.params.id);
 
-    if (!media) {
+    if (!media || !(await canUserAccessMedia(req.user!.id, media))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
 
+    const ownerUserId = String(media.userId);
     const expectedThumbPath = path.resolve(
       env.THUMBNAIL_CACHE_DIR,
-      req.user!.id,
+      ownerUserId,
       `${String(media._id)}.webp`,
     );
     const candidatePaths = Array.from(
@@ -51,7 +50,7 @@ router.get('/:id/thumbnail', async (req, res, next) => {
 
     const account = await GoogleAccount.findOne({
       _id: media.googleAccountId,
-      userId: req.user!.id,
+      userId: media.userId,
     });
     if (!account) {
       throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');
@@ -125,18 +124,15 @@ router.get('/:id/thumbnail', async (req, res, next) => {
 
 router.get('/:id/content', async (req, res, next) => {
   try {
-    const media = await MediaFile.findOne({
-      _id: req.params.id,
-      userId: req.user!.id,
-    });
-    if (!media) {
+    const media = await MediaFile.findById(req.params.id);
+    if (!media || !(await canUserAccessMedia(req.user!.id, media))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
 
     const isViewMode = req.query.mode === 'view' && req.query.download !== '1';
     const previewPath = path.resolve(
       env.THUMBNAIL_CACHE_DIR,
-      req.user!.id,
+      String(media.userId),
       'previews',
       `${String(media._id)}.webp`,
     );
@@ -155,7 +151,7 @@ router.get('/:id/content', async (req, res, next) => {
 
     const account = await GoogleAccount.findOne({
       _id: media.googleAccountId,
-      userId: req.user!.id,
+      userId: media.userId,
     });
     if (!account) {
       throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Associated Google account not found');

@@ -12,6 +12,7 @@ import {
   PlayCircle,
   RefreshCw,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { DriveFolderPickerModal } from '@/components/folders/DriveFolderPickerModal';
 import { Badge } from '@/components/ui/badge';
@@ -19,9 +20,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import type { GoogleAccountSummary, LinkedFolder } from '@/types';
+import type { GoogleAccountSummary, LinkedFolder, SharedFolderSummary } from '@/types';
 
 interface SyncStatusResponse {
   isSyncing: boolean;
@@ -47,6 +49,7 @@ interface SyncStatusResponse {
 
 export function FoldersPage() {
   const queryClient = useQueryClient();
+  const { spaces, activeSpace, activeSpaceId } = useSpace();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState('');
@@ -57,8 +60,11 @@ export function FoldersPage() {
   });
 
   const foldersQuery = useQuery({
-    queryKey: ['folders'],
-    queryFn: () => apiFetch<{ folders: LinkedFolder[] }>('/api/folders'),
+    queryKey: ['folders', activeSpaceId],
+    queryFn: () =>
+      apiFetch<{ folders: LinkedFolder[]; sharedFolders: SharedFolderSummary[] }>(
+        activeSpaceId ? `/api/folders?spaceId=${activeSpaceId}` : '/api/folders',
+      ),
   });
 
   const syncStatusQuery = useQuery({
@@ -101,7 +107,7 @@ export function FoldersPage() {
       data,
     }: {
       id: string;
-      data: { displayLabel?: string; syncEnabled?: boolean };
+      data: { displayLabel?: string; syncEnabled?: boolean; spaceId?: string | null };
     }) =>
       apiFetch(`/api/folders/${id}`, {
         method: 'PATCH',
@@ -109,6 +115,10 @@ export function FoldersPage() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['spaces'] });
+      queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
+      queryClient.invalidateQueries({ queryKey: ['media-facets'] });
+      queryClient.invalidateQueries({ queryKey: ['media-locations'] });
       setEditingId(null);
     },
   });
@@ -124,6 +134,10 @@ export function FoldersPage() {
 
   const accounts = accountsQuery.data?.accounts ?? [];
   const folders = foldersQuery.data?.folders ?? [];
+  const sharedFolders = foldersQuery.data?.sharedFolders ?? [];
+  const contributableSpaces = spaces.filter(
+    (s) => s.myRole === 'owner' || s.myRole === 'contributor',
+  );
   const syncStatus = syncStatusQuery.data;
 
   return (
@@ -260,6 +274,14 @@ export function FoldersPage() {
                       >
                         {folder.syncStatus}
                       </Badge>
+                      {folder.spaceName ? (
+                        <Badge variant="default" className="gap-1">
+                          <Users className="h-3 w-3" />
+                          Shared: {folder.spaceName}
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline">Private</Badge>
+                      )}
                     </div>
                   )}
 
@@ -283,7 +305,26 @@ export function FoldersPage() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    title="Folder sharing visibility (applies to all nested subfolders)"
+                    className="h-8 rounded-lg border bg-background px-2 text-xs"
+                    value={folder.spaceId || ''}
+                    disabled={updateMutation.isPending}
+                    onChange={(e) =>
+                      updateMutation.mutate({
+                        id: folder.id,
+                        data: { spaceId: e.target.value || null },
+                      })
+                    }
+                  >
+                    <option value="">Private (Only me)</option>
+                    {contributableSpaces.map((sp) => (
+                      <option key={sp.id} value={sp.id}>
+                        Share in: {sp.name}
+                      </option>
+                    ))}
+                  </select>
                   <Button
                     variant="outline"
                     size="sm"
@@ -330,6 +371,45 @@ export function FoldersPage() {
             </Card>
           ))}
         </div>
+      )}
+
+      {activeSpace && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Users className="h-4 w-4" />
+              Shared Folders in &ldquo;{activeSpace.name}&rdquo;
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {sharedFolders.length === 0 ? (
+              <div className="text-muted-foreground">
+                No folders shared in this space yet. Set any folder above from{' '}
+                <strong>Private</strong> to <strong>Share in: {activeSpace.name}</strong> (all
+                nested subfolders will automatically be included).
+              </div>
+            ) : (
+              sharedFolders.map((sf) => (
+                <div
+                  key={sf.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2"
+                >
+                  <div>
+                    <Link to={`/folders/${sf.id}`} className="font-medium hover:underline">
+                      {sf.displayLabel}
+                    </Link>
+                    <span className="text-muted-foreground ml-2">
+                      shared by {sf.isMine ? 'You' : sf.ownerName}
+                    </span>
+                  </div>
+                  <div className="text-muted-foreground">
+                    {sf.imageCount} photos · {sf.videoCount} videos
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {(syncStatus?.recentJobs ?? []).length > 0 && (

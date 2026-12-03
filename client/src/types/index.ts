@@ -45,6 +45,8 @@ export interface LinkedFolder {
   driveFolderName: string;
   displayLabel: string;
   parentDriveFolderId?: string;
+  spaceId?: string;
+  spaceName?: string;
   syncEnabled: boolean;
   syncStatus: 'idle' | 'syncing' | 'completed' | 'error';
   lastSyncedAt?: string;
@@ -92,4 +94,51 @@ export interface MediaFileItem {
   isFavorite: boolean;
   webViewLink?: string;
   indexedAt: string;
+}
+
+export type SpaceRole = 'owner' | 'contributor' | 'viewer';
+
+export interface SpaceMember {
+  userId: string;
+  displayName: string;
+  email: string;
+  avatarUrl?: string;
+  role: SpaceRole;
+  joinedAt: string;
+}
+
+export interface CollaborativeSpace {
+  id: string;
+  name: string;
+  description?: string;
+  ownerId: string;
+  myRole: SpaceRole;
+  sharedFolderCount: number;
+  members: SpaceMember[];
+  createdAt: string;
+}
+
+export interface SpaceInvite {
+  id: string;
+  spaceId: string;
+  spaceName: string;
+  spaceDescription?: string;
+  invitedByName: string;
+  invitedByEmail: string;
+  role: 'contributor' | 'viewer';
+  createdAt: string;
+}
+
+export interface SharedFolderSummary {
+  id: string;
+  displayLabel: string;
+  driveFolderName: string;
+  imageCount: number;
+  videoCount: number;
+  syncStatus: string;
+  lastSyncedAt?: string;
+  ownerName: string;
+  isMine: boolean;
+  spaceId: string;
+  spaceName: string;
 }

@@ -18,9 +18,12 @@ import {
   Search,
   Settings,
   Sun,
+  Users,
   X,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -30,6 +33,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { useSpace } from '@/context/SpaceContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/hooks/useAuth';
 import { apiFetch } from '@/lib/api';
@@ -44,12 +48,14 @@ const NAV_ITEMS = [
   { to: '/locations', label: 'Locations', icon: MapPin },
   { to: '/videos', label: 'Videos', icon: Film },
   { to: '/folders', label: 'Folders', icon: Link2 },
+  { to: '/spaces', label: 'Spaces & Collabs', icon: Users },
   { to: '/accounts', label: 'Connected Accounts', icon: Cloud },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export function AppShell() {
   const { user, stats, logoutMutation } = useAuth();
+  const { spaces, activeSpaceId, setActiveSpaceId, pendingInvites } = useSpace();
   const { resolvedTheme, setTheme } = useTheme();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -118,6 +124,24 @@ export function AppShell() {
           </div>
         </div>
 
+        <div className="px-2">
+          <label className="text-[11px] font-medium text-muted-foreground px-1 block mb-1">
+            Active Library
+          </label>
+          <select
+            className="h-9 w-full rounded-xl border bg-background px-2.5 text-xs font-medium"
+            value={activeSpaceId || ''}
+            onChange={(e) => setActiveSpaceId(e.target.value || null)}
+          >
+            <option value="">Personal Library (Private)</option>
+            {spaces.map((s) => (
+              <option key={s.id} value={s.id}>
+                Space: {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <nav className="space-y-1">
           {NAV_ITEMS.map((item) => (
             <NavLink
@@ -127,15 +151,22 @@ export function AppShell() {
               onClick={() => setMobileMenuOpen(false)}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors',
+                  'flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors',
                   isActive
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
                 )
               }
             >
-              <item.icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
+              <span className="flex items-center gap-3">
+                <item.icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </span>
+              {item.to === '/spaces' && pendingInvites.length > 0 && (
+                <Badge variant="default" className="h-5 px-1.5 text-[10px]">
+                  {pendingInvites.length}
+                </Badge>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -281,7 +312,18 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6">
+        <main className="flex-1 p-4 lg:p-6 space-y-4">
+          {pendingInvites.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5 text-sm">
+              <span>
+                You have <strong>{pendingInvites.length}</strong> pending collaborative space{' '}
+                {pendingInvites.length === 1 ? 'invitation' : 'invitations'}.
+              </span>
+              <Button asChild size="sm">
+                <Link to="/spaces">Review Invite</Link>
+              </Button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

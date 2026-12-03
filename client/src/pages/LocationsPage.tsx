@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import type { MediaFileItem } from '@/types';
 
@@ -30,6 +31,7 @@ interface LocationsResponse {
 
 export function LocationsPage() {
   const queryClient = useQueryClient();
+  const { activeSpaceId } = useSpace();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const clusterLayerRef = useRef<L.MarkerClusterGroup | null>(null);
@@ -41,9 +43,10 @@ export function LocationsPage() {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   const locationsQuery = useQuery({
-    queryKey: ['media-locations', year, startDate, endDate],
+    queryKey: ['media-locations', activeSpaceId, year, startDate, endDate],
     queryFn: () => {
       const qs = new URLSearchParams();
+      if (activeSpaceId) qs.set('spaceId', activeSpaceId);
       if (year) qs.set('year', year);
       if (startDate) qs.set('startDate', startDate);
       if (endDate) qs.set('endDate', endDate);

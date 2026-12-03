@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { GoogleAccountSummary } from '@/types';
@@ -37,7 +38,12 @@ export function DriveFolderPickerModal({
   accounts: GoogleAccountSummary[];
 }) {
   const queryClient = useQueryClient();
+  const { spaces, activeSpaceId } = useSpace();
+  const contributableSpaces = spaces.filter(
+    (s) => s.myRole === 'owner' || s.myRole === 'contributor',
+  );
   const [selectedAccountId, setSelectedAccountId] = useState<string>(accounts[0]?.id || '');
+  const [targetSpaceId, setTargetSpaceId] = useState<string>('');
   const [breadcrumbs, setBreadcrumbs] = useState<{ id: string; name: string }[]>([
     { id: 'root', name: 'My Drive' },
   ]);
@@ -49,6 +55,13 @@ export function DriveFolderPickerModal({
       setSelectedAccountId(accounts[0].id);
     }
   }, [accounts, selectedAccountId]);
+
+  useEffect(() => {
+    if (open) {
+      const canUseActive = activeSpaceId && contributableSpaces.some((s) => s.id === activeSpaceId);
+      setTargetSpaceId(canUseActive ? activeSpaceId : '');
+    }
+  }, [open, activeSpaceId, contributableSpaces]);
 
   const currentFolderId = breadcrumbs[breadcrumbs.length - 1]?.id || 'root';
 
@@ -68,6 +81,7 @@ export function DriveFolderPickerModal({
         method: 'POST',
         body: JSON.stringify({
           googleAccountId: selectedAccountId,
+          spaceId: targetSpaceId || null,
           folders: Array.from(selectedFolders.values()).map((f) => ({
             driveFolderId: f.id,
             driveFolderName: f.name,
@@ -77,6 +91,7 @@ export function DriveFolderPickerModal({
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['spaces'] });
       queryClient.invalidateQueries({ queryKey: ['sync-status'] });
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       setSelectedFolders(new Map());
@@ -217,10 +232,26 @@ export function DriveFolderPickerModal({
             )}
           </div>
 
-          <div className="flex items-center justify-between pt-2">
-            <span className="text-xs text-muted-foreground">
-              {selectedFolders.size} folder(s) selected
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                {selectedFolders.size} selected
+              </span>
+              {contributableSpaces.length > 0 && (
+                <select
+                  className="h-8 rounded-lg border bg-background px-2 text-xs"
+                  value={targetSpaceId}
+                  onChange={(e) => setTargetSpaceId(e.target.value)}
+                >
+                  <option value="">Save as: Private</option>
+                  {contributableSpaces.map((sp) => (
+                    <option key={sp.id} value={sp.id}>
+                      Share in: {sp.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel

@@ -151,6 +151,28 @@ router.delete('/', async (req, res, next) => {
       }
     }
 
+    if (mongoose.connection.models.Space) {
+      const SpaceModel = mongoose.connection.models.Space;
+      const ownedSpaces = await SpaceModel.find({ ownerId: userId }).select('_id').lean();
+      const ownedSpaceIds = ownedSpaces.map((s) => s._id);
+      if (ownedSpaceIds.length > 0 && mongoose.connection.models.LinkedFolder) {
+        await mongoose.connection.models.LinkedFolder.updateMany(
+          { spaceId: { $in: ownedSpaceIds } },
+          { $unset: { spaceId: 1 } },
+        );
+      }
+      if (mongoose.connection.models.SpaceInvite) {
+        await mongoose.connection.models.SpaceInvite.deleteMany({
+          $or: [{ invitedByUserId: userId }, { spaceId: { $in: ownedSpaceIds } }],
+        });
+      }
+      await SpaceModel.deleteMany({ ownerId: userId });
+      await SpaceModel.updateMany(
+        { 'members.userId': userId },
+        { $pull: { members: { userId } } },
+      );
+    }
+
     await User.deleteOne({ _id: userId });
 
     // Remove user's local cached thumbnails
