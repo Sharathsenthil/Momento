@@ -28,8 +28,25 @@ function getCompatVideoPath(userId: unknown, mediaId: unknown): string {
   );
 }
 
+const MEDIA_PROXY_FIELDS =
+  '_id userId googleAccountId driveFileId fileName mimeType mediaType fileExtension thumbnailPath driveThumbnailLink folderIds';
+
+type ProxyMediaLean = {
+  _id: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  googleAccountId: mongoose.Types.ObjectId;
+  driveFileId: string;
+  fileName: string;
+  mimeType: string;
+  mediaType: 'image' | 'video';
+  fileExtension: string;
+  thumbnailPath?: string;
+  driveThumbnailLink?: string;
+  folderIds: mongoose.Types.ObjectId[];
+};
+
 function startCompatVideoTranscode(params: {
-  media: InstanceType<typeof MediaFile>;
+  media: ProxyMediaLean;
   drive: drive_v3.Drive;
   compatVideoPath: string;
 }): Promise<boolean> {
@@ -112,7 +129,7 @@ function buildSizedDriveThumbUrl(rawUrl: string, size: number): string {
 }
 
 async function fetchSizedDriveThumbnail(params: {
-  media: InstanceType<typeof MediaFile>;
+  media: ProxyMediaLean;
   drive: drive_v3.Drive;
   oauth2Client: Awaited<ReturnType<typeof getDriveClientForAccount>>['oauth2Client'];
   size: number;
@@ -203,7 +220,7 @@ router.get('/:id/thumbnail', async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
-    const media = await MediaFile.findById(req.params.id);
+    const media = await MediaFile.findById(req.params.id).select(MEDIA_PROXY_FIELDS).lean<ProxyMediaLean>();
 
     if (!media || !(await canUserAccessMedia(req.user!.id, media))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
@@ -312,7 +329,7 @@ router.get('/:id/compat-status', async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
-    const media = await MediaFile.findById(req.params.id);
+    const media = await MediaFile.findById(req.params.id).select(MEDIA_PROXY_FIELDS).lean<ProxyMediaLean>();
     if (!media || media.mediaType !== 'video' || !(await canUserAccessMedia(req.user!.id, media))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
@@ -362,7 +379,7 @@ router.get('/:id/content', async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
-    const media = await MediaFile.findById(req.params.id);
+    const media = await MediaFile.findById(req.params.id).select(MEDIA_PROXY_FIELDS).lean<ProxyMediaLean>();
     if (!media || !(await canUserAccessMedia(req.user!.id, media))) {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }

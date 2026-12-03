@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -38,7 +38,7 @@ interface AlbumSummary {
 
 interface MediaListResponse {
   items: MediaFileItem[];
-  pagination: { page: number; limit: number; total: number; hasMore: boolean };
+  pagination: { page: number; limit: number; total: number; hasMore: boolean; nextCursor?: string };
   timelineNav?: TimelineNavYear[];
 }
 
@@ -161,14 +161,15 @@ export function GalleryPage({
 
   const mediaQuery = useInfiniteQuery({
     queryKey: ['media-gallery', apiView, activeSpaceId, routeFolderId, effectiveFilters, isSearchActive],
-    initialPageParam: 1,
+    initialPageParam: { page: 1, cursor: undefined as string | undefined },
     placeholderData: keepPreviousData,
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({
-        page: String(pageParam),
+        page: String(pageParam.page),
         limit: '60',
         sort: effectiveFilters.sort,
       });
+      if (pageParam.cursor) params.set('cursor', pageParam.cursor);
       if (activeSpaceId) params.set('spaceId', activeSpaceId);
 
       if (isSearchActive) {
@@ -191,7 +192,9 @@ export function GalleryPage({
       return apiFetch<MediaListResponse>(`/api/media/timeline?${params.toString()}`);
     },
     getNextPageParam: (lastPage) =>
-      lastPage.pagination.hasMore ? lastPage.pagination.page + 1 : undefined,
+      lastPage.pagination.hasMore
+        ? { page: lastPage.pagination.page + 1, cursor: lastPage.pagination.nextCursor }
+        : undefined,
   });
 
   const favoriteMutation = useMutation({
@@ -360,7 +363,7 @@ export function GalleryPage({
   const allLoadedSelected =
     allItems.length > 0 && allItems.every((item) => selectedIds.has(item.id));
 
-  const toggleSelectItem = (mediaId: string) => {
+  const toggleSelectItem = useCallback((mediaId: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(mediaId)) {
@@ -370,9 +373,9 @@ export function GalleryPage({
       }
       return next;
     });
-  };
+  }, []);
 
-  const toggleDayItems = (dayMediaIds: string[]) => {
+  const toggleDayItems = useCallback((dayMediaIds: string[]) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       const everySelected = dayMediaIds.every((id) => next.has(id));
@@ -385,7 +388,19 @@ export function GalleryPage({
       }
       return next;
     });
-  };
+  }, []);
+
+  const handleLoadMore = useCallback(() => {
+    void mediaQuery.fetchNextPage();
+  }, [mediaQuery.fetchNextPage]);
+
+  const handleSelectMedia = useCallback((idx: number) => {
+    setViewerIndex(idx);
+  }, []);
+
+  const handleStartJump = useCallback((yr: number, mo?: number) => {
+    setPendingJump(yr > 0 ? { year: yr, month: mo } : null);
+  }, []);
 
   const toggleSelectAllLoaded = () => {
     if (allLoadedSelected) {
@@ -756,14 +771,12 @@ export function GalleryPage({
           isFetchingMore={mediaQuery.isFetchingNextPage}
           selectionMode={selectionMode}
           selectedIds={selectedIds}
-          onLoadMore={() => mediaQuery.fetchNextPage()}
-          onSelectMedia={(idx) => setViewerIndex(idx)}
+          onLoadMore={handleLoadMore}
+          onSelectMedia={handleSelectMedia}
           onToggleSelect={toggleSelectItem}
           onToggleDaySelect={toggleDayItems}
           pendingJump={pendingJump}
-          onStartJump={(yr, mo) =>
-            setPendingJump(yr > 0 ? { year: yr, month: mo } : null)
-          }
+          onStartJump={handleStartJump}
         />
       )}
 

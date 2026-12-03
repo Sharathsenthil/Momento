@@ -9,6 +9,18 @@ import { canUserAccessMedia, resolveMediaScope } from '../services/spaceAccess.j
 const router = Router();
 router.use(requireAuth);
 
+const MEDIA_LIST_PROJECTION =
+  '_id googleAccountId driveFileId fileName mimeType mediaType fileSize captureDate captureTimeZoneOffset captureDateSource isDateEstimated width height durationSeconds camera gps folderIds driveWebViewLink indexedAt';
+
+function parseMediaCursor(raw: unknown): { date: Date; id: mongoose.Types.ObjectId } | null {
+  if (typeof raw !== 'string' || !raw.includes('|')) return null;
+  const [dateStr, idStr] = raw.split('|');
+  if (!dateStr || !idStr || !mongoose.isValidObjectId(idStr)) return null;
+  const parsedDate = new Date(dateStr);
+  if (Number.isNaN(parsedDate.getTime())) return null;
+  return { date: parsedDate, id: new mongoose.Types.ObjectId(idStr) };
+}
+
 function escapeRegex(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -65,6 +77,8 @@ router.get('/timeline', async (req, res, next) => {
     const month = req.query.month ? Number(req.query.month) : undefined;
     const page = Math.max(1, Number(req.query.page || 1));
     const limit = Math.min(120, Math.max(12, Number(req.query.limit || 60)));
+    const parsedCursor = parseMediaCursor(req.query.cursor);
+    const isFirstFetch = !parsedCursor && page === 1;
 
     const { favoriteSet, folderNameMap, baseFilter, spaceFolderIds } = await getUserContextMaps(
       req.user!.id,
@@ -98,20 +112,38 @@ router.get('/timeline', async (req, res, next) => {
       filter.captureDate = { $gte: start, $lt: end };
     }
 
+    const cursorField = view === 'recently-added' ? 'indexedAt' : 'captureDate';
     const sortSpec: Record<string, 1 | -1> =
       view === 'recently-added'
         ? { indexedAt: -1, _id: -1 }
         : { captureDate: sortDir, _id: sortDir };
 
-    // Fetch limit + 1 so page > 1 avoids an extra countDocuments & full-library aggregation
+    if (parsedCursor) {
+      const op = sortDir === -1 || view === 'recently-added' ? '$lt' : '$gt';
+      filter.$and = [
+        ...(filter.$and || []),
+        {
+          $or: [
+            { [cursorField]: { [op]: parsedCursor.date } },
+            { [cursorField]: parsedCursor.date, _id: { [op]: parsedCursor.id } },
+          ],
+        },
+      ];
+    }
+
+    // Keyset cursor pagination gives O(1) seeks; fallback to skip() only when page > 1 without cursor
+    const findQuery = MediaFile.find(filter)
+      .select(MEDIA_LIST_PROJECTION)
+      .sort(sortSpec)
+      .limit(limit + 1);
+    if (!parsedCursor && page > 1) {
+      findQuery.skip((page - 1) * limit);
+    }
+
     const [rawItems, totalCount, yearMonthAgg] = await Promise.all([
-      MediaFile.find(filter)
-        .sort(sortSpec)
-        .skip((page - 1) * limit)
-        .limit(limit + 1)
-        .lean(),
-      page === 1 ? MediaFile.countDocuments(filter) : Promise.resolve(undefined),
-      page === 1
+      findQuery.lean(),
+      isFirstFetch ? MediaFile.countDocuments(filter) : Promise.resolve(undefined),
+      isFirstFetch
         ? MediaFile.aggregate([
             { $match: baseFilter },
             {
@@ -130,6 +162,13 @@ router.get('/timeline', async (req, res, next) => {
 
     const hasMore = rawItems.length > limit;
     const items = hasMore ? rawItems.slice(0, limit) : rawItems;
+    const lastDoc = items[items.length - 1];
+    const nextCursor =
+      hasMore && lastDoc
+        ? `${new Date(
+            ((view === 'recently-added' ? lastDoc.indexedAt : lastDoc.captureDate) || new Date()) as Date,
+          ).toISOString()}|${String(lastDoc._id)}`
+        : undefined;
 
     let timelineNav: { year: number; total: number; months: { month: number; count: number }[] }[] | undefined;
     if (yearMonthAgg) {
@@ -153,6 +192,7 @@ router.get('/timeline', async (req, res, next) => {
         limit,
         total: totalCount ?? (page - 1) * limit + items.length,
         hasMore,
+        ...(nextCursor ? { nextCursor } : {}),
       },
       ...(timelineNav ? { timelineNav } : {}),
     });
@@ -262,6 +302,7 @@ router.get('/search', async (req, res, next) => {
 
     const [items, total] = await Promise.all([
       MediaFile.find(filter)
+        .select(MEDIA_LIST_PROJECTION)
         .sort({ captureDate: sortDir, _id: sortDir })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -295,6 +336,7 @@ router.get('/facets', async (req, res, next) => {
       MediaFile.distinct('fileExtension', match),
     ]);
 
+    res.setHeader('Cache-Control', 'private, max-age=60');
     res.json({
       years: years.map((y: { _id: number }) => y._id).filter(Boolean),
       countries: (countries as string[]).filter(Boolean).sort(),
@@ -344,6 +386,7 @@ router.get('/locations', async (req, res, next) => {
     }
 
     const items = await MediaFile.find(filter)
+      .select(MEDIA_LIST_PROJECTION)
       .sort({ captureDate: -1 })
       .limit(2000)
       .lean();
@@ -459,6 +502,7 @@ router.get('/timeline-insights', async (req, res, next) => {
           ],
         },
       })
+        .select(MEDIA_LIST_PROJECTION)
         .sort({ captureDate: -1 })
         .limit(36)
         .lean(),
@@ -530,36 +574,42 @@ router.get('/timeline-insights', async (req, res, next) => {
       }
     }
 
-    // Fetch up to 6 highlight items per year, monthly cover docs, and up to 4 sample items per year for targetMonth
+    // Fetch highlights only for years with < 6 monthly covers, and samples only for years active in targetMonth
     const cappedYears = sortedYearNums.slice(0, 20);
     const [yearHighlightsList, monthSamplesList, monthTopCityList, monthCoverDocs, nearbyDocs] =
       await Promise.all([
         Promise.all(
           cappedYears.map((yr) =>
-            MediaFile.find({
-              ...baseFilter,
-              captureDate: {
-                $gte: new Date(Date.UTC(yr, 0, 1, 0, 0, 0)),
-                $lt: new Date(Date.UTC(yr + 1, 0, 1, 0, 0, 0)),
-              },
-            })
-              .sort({ captureDate: -1 })
-              .limit(6)
-              .lean(),
+            (yearBuckets.get(yr)?.monthsMap.size ?? 0) >= 6
+              ? Promise.resolve([])
+              : MediaFile.find({
+                  ...baseFilter,
+                  captureDate: {
+                    $gte: new Date(Date.UTC(yr, 0, 1, 0, 0, 0)),
+                    $lt: new Date(Date.UTC(yr + 1, 0, 1, 0, 0, 0)),
+                  },
+                })
+                  .select(MEDIA_LIST_PROJECTION)
+                  .sort({ captureDate: -1 })
+                  .limit(6)
+                  .lean(),
           ),
         ),
         Promise.all(
           cappedYears.map((yr) =>
-            MediaFile.find({
-              ...baseFilter,
-              captureDate: {
-                $gte: new Date(Date.UTC(yr, targetMonth - 1, 1, 0, 0, 0)),
-                $lt: new Date(Date.UTC(yr, targetMonth, 1, 0, 0, 0)),
-              },
-            })
-              .sort({ captureDate: -1 })
-              .limit(4)
-              .lean(),
+            !yearBuckets.get(yr)?.monthsMap.has(targetMonth)
+              ? Promise.resolve([])
+              : MediaFile.find({
+                  ...baseFilter,
+                  captureDate: {
+                    $gte: new Date(Date.UTC(yr, targetMonth - 1, 1, 0, 0, 0)),
+                    $lt: new Date(Date.UTC(yr, targetMonth, 1, 0, 0, 0)),
+                  },
+                })
+                  .select(MEDIA_LIST_PROJECTION)
+                  .sort({ captureDate: -1 })
+                  .limit(4)
+                  .lean(),
           ),
         ),
         MediaFile.aggregate([
@@ -579,7 +629,9 @@ router.get('/timeline-insights', async (req, res, next) => {
           { $sort: { '_id.year': -1, count: -1 } },
         ]),
         allMonthCoverIds.length > 0
-          ? MediaFile.find({ _id: { $in: allMonthCoverIds } }).lean()
+          ? MediaFile.find({ _id: { $in: allMonthCoverIds } })
+              .select(MEDIA_LIST_PROJECTION)
+              .lean()
           : Promise.resolve([]),
         onThisDayDocs.length === 0
           ? MediaFile.find({
@@ -591,6 +643,7 @@ router.get('/timeline-insights', async (req, res, next) => {
                 ],
               },
             })
+              .select(MEDIA_LIST_PROJECTION)
               .sort({ captureDate: -1 })
               .limit(24)
               .lean()

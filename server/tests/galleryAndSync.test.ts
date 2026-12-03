@@ -293,7 +293,16 @@ describe('Phases 4–6 — Timeline, Search, Albums, Favorites, Locations & Sync
     expect(page1.body.items).toHaveLength(60);
     expect(page1.body.pagination.total).toBe(5000);
     expect(page1.body.pagination.hasMore).toBe(true);
+    expect(page1.body.pagination.nextCursor).toBeTruthy();
     expect(page1.body.timelineNav.length).toBeGreaterThan(0);
+
+    // Cursor-based O(1) pagination returns non-overlapping next batch
+    const cursorPage2 = await agent.get(
+      `/api/media/timeline?page=2&limit=60&cursor=${encodeURIComponent(page1.body.pagination.nextCursor)}`,
+    );
+    expect(cursorPage2.status).toBe(200);
+    expect(cursorPage2.body.items).toHaveLength(60);
+    expect(cursorPage2.body.items[0].id).not.toBe(page1.body.items[59].id);
 
     const page50 = await agent.get('/api/media/timeline?page=50&limit=60');
     expect(page50.status).toBe(200);

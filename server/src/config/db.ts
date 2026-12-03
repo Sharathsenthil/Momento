@@ -26,8 +26,24 @@ export async function connectDatabase(): Promise<void> {
 
   await mongoose.connect(uri, {
     autoIndex: env.NODE_ENV !== 'production',
+    maxPoolSize: 10,
+    minPoolSize: 2,
+    serverSelectionTimeoutMS: 10_000,
+    socketTimeoutMS: 45_000,
+    maxIdleTimeMS: 60_000,
   });
   console.log('[db] Connected to MongoDB');
+
+  // Ensure compound indexes exist in production without dropping custom indexes
+  if (env.NODE_ENV === 'production') {
+    void Promise.all(
+      Object.values(mongoose.connection.models).map((model) =>
+        model.createIndexes().catch((err: Error) => {
+          console.warn(`[db] Index ensure warning for ${model.modelName}:`, err.message);
+        }),
+      ),
+    );
+  }
 }
 
 export async function disconnectDatabase(): Promise<void> {

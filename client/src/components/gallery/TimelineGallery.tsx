@@ -1,8 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { Check, ChevronDown, ChevronRight, Loader2, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
+
+const DAY_LABEL_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+});
 
 export interface TimelineNavYear {
   year: number;
@@ -58,12 +65,7 @@ export function buildVirtualGalleryRows(
     if (existingIdx !== undefined) {
       dayGroups[existingIdx].entries.push({ item, flatIndex });
     } else {
-      const dayLabel = d.toLocaleDateString(undefined, {
-        weekday: 'short',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      });
+      const dayLabel = DAY_LABEL_FORMATTER.format(d);
       indexMap.set(key, dayGroups.length);
       dayGroups.push({
         key,
@@ -128,6 +130,79 @@ function getResponsiveGridSpec(viewportWidth: number): { cols: number; gap: numb
   return { cols: 3, gap: 4 };
 }
 
+const GalleryMediaTile = memo(function GalleryMediaTile({
+  item,
+  flatIndex,
+  selectionMode,
+  isSelected,
+  onSelectMedia,
+  onToggleSelect,
+}: {
+  item: MediaFileItem;
+  flatIndex: number;
+  selectionMode: boolean;
+  isSelected: boolean;
+  onSelectMedia: (index: number) => void;
+  onToggleSelect?: (mediaId: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-media-tile={item.id}
+      onClick={() => (selectionMode ? onToggleSelect?.(item.id) : onSelectMedia(flatIndex))}
+      aria-label={
+        selectionMode
+          ? `${isSelected ? 'Deselect' : 'Select'} ${item.fileName}`
+          : `Open ${item.fileName}`
+      }
+      aria-pressed={selectionMode ? isSelected : undefined}
+      className={cn(
+        'group relative h-full w-full overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer text-left transition-transform duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+        isSelected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
+      )}
+    >
+      <img
+        src={`/api/media/${item.id}/thumbnail`}
+        alt={item.fileName}
+        loading="lazy"
+        decoding="async"
+        className={cn(
+          'h-full w-full object-cover transition-transform duration-200',
+          !selectionMode && 'group-hover:scale-[1.03]',
+          isSelected && 'scale-95 rounded-md',
+        )}
+      />
+
+      {item.mediaType === 'video' && (
+        <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white">
+          <Play className="h-3 w-3 fill-white" aria-hidden="true" />
+          <span>{formatDuration(item.durationSeconds)}</span>
+        </div>
+      )}
+
+      {selectionMode && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            'absolute top-2 left-2 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow-sm transition-colors',
+            isSelected
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-white/90 bg-black/40 text-transparent',
+          )}
+        >
+          <Check className="h-3.5 w-3.5 stroke-[3]" />
+        </div>
+      )}
+
+      {!selectionMode && item.gps?.city && (
+        <div className="hidden sm:block absolute bottom-2 left-2 right-2 truncate text-[11px] text-white/95 font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+          {item.gps.city}
+        </div>
+      )}
+    </button>
+  );
+});
+
 export function TimelineGallery({
   items,
   timelineNav,
@@ -191,7 +266,7 @@ export function TimelineGallery({
       ro.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [items.length, selectionMode]);
+  }, [selectionMode]);
 
   // Flatten days + responsive media rows for 5,000+ photo window virtualization
   const { virtualRows, anchorIndexMap } = useMemo(
@@ -202,7 +277,7 @@ export function TimelineGallery({
   const virtualizer = useWindowVirtualizer({
     count: virtualRows.length,
     estimateSize: (index) => virtualRows[index]?.height ?? 120,
-    overscan: 6,
+    overscan: 4,
     scrollMargin,
   });
 
@@ -347,68 +422,17 @@ export function TimelineGallery({
                     gap: `${gridMetrics.gap}px`,
                   }}
                 >
-                  {row.entries.map(({ item, flatIndex }) => {
-                    const isSelected = Boolean(selectionMode && selectedIds?.has(item.id));
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-media-tile={item.id}
-                        onClick={() =>
-                          selectionMode ? onToggleSelect?.(item.id) : onSelectMedia(flatIndex)
-                        }
-                        aria-label={
-                          selectionMode
-                            ? `${isSelected ? 'Deselect' : 'Select'} ${item.fileName}`
-                            : `Open ${item.fileName}`
-                        }
-                        aria-pressed={selectionMode ? isSelected : undefined}
-                        className={cn(
-                          'group relative h-full w-full overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer text-left transition-transform duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
-                          isSelected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
-                        )}
-                      >
-                        <img
-                          src={`/api/media/${item.id}/thumbnail`}
-                          alt={item.fileName}
-                          loading="lazy"
-                          decoding="async"
-                          className={cn(
-                            'h-full w-full object-cover transition-transform duration-200',
-                            !selectionMode && 'group-hover:scale-[1.03]',
-                            isSelected && 'scale-95 rounded-md',
-                          )}
-                        />
-
-                        {item.mediaType === 'video' && (
-                          <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white">
-                            <Play className="h-3 w-3 fill-white" aria-hidden="true" />
-                            <span>{formatDuration(item.durationSeconds)}</span>
-                          </div>
-                        )}
-
-                        {selectionMode && (
-                          <div
-                            aria-hidden="true"
-                            className={cn(
-                              'absolute top-2 left-2 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow-sm transition-colors',
-                              isSelected
-                                ? 'border-primary bg-primary text-primary-foreground'
-                                : 'border-white/90 bg-black/40 text-transparent',
-                            )}
-                          >
-                            <Check className="h-3.5 w-3.5 stroke-[3]" />
-                          </div>
-                        )}
-
-                        {!selectionMode && item.gps?.city && (
-                          <div className="hidden sm:block absolute bottom-2 left-2 right-2 truncate text-[11px] text-white/95 font-medium opacity-0 group-hover:opacity-100 transition-opacity">
-                            {item.gps.city}
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
+                  {row.entries.map(({ item, flatIndex }) => (
+                    <GalleryMediaTile
+                      key={item.id}
+                      item={item}
+                      flatIndex={flatIndex}
+                      selectionMode={selectionMode}
+                      isSelected={Boolean(selectionMode && selectedIds?.has(item.id))}
+                      onSelectMedia={onSelectMedia}
+                      onToggleSelect={onToggleSelect}
+                    />
+                  ))}
                 </div>
               );
             })}

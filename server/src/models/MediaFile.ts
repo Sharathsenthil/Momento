@@ -119,6 +119,10 @@ const mediaFileSchema = new Schema<IMediaFile>(
 
 mediaFileSchema.index({ userId: 1, googleAccountId: 1, driveFileId: 1 }, { unique: true });
 mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, captureDate: -1, _id: -1 });
+mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, indexedAt: -1, _id: -1 });
+mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, mediaType: 1, captureDate: -1, _id: -1 });
+mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, folderIds: 1, captureDate: -1, _id: -1 });
+mediaFileSchema.index({ folderIds: 1, isTrashedInDrive: 1, captureDate: -1, _id: -1 });
 mediaFileSchema.index({ userId: 1, folderIds: 1, captureDate: -1 });
 mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, indexedAt: -1 });
 mediaFileSchema.index({ userId: 1, mediaType: 1, captureDate: -1 });
@@ -126,5 +130,6 @@ mediaFileSchema.index({ userId: 1, 'gps.latitude': 1, 'gps.longitude': 1 });
 mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, 'gps.latitude': 1, 'gps.longitude': 1 });
 mediaFileSchema.index({ userId: 1, 'camera.make': 1, 'camera.model': 1 });
 mediaFileSchema.index({ userId: 1, 'gps.country': 1, 'gps.city': 1 });
+mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, fileExtension: 1 });
 
 export const MediaFile = mongoose.model<IMediaFile>('MediaFile', mediaFileSchema);

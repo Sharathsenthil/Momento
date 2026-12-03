@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
@@ -42,11 +42,26 @@ function RouteFallback() {
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading, isError, refetchProfile } = useAuth();
   const { isLocked } = useAppLock();
+  const [slowWakeup, setSlowWakeup] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading) {
+      setSlowWakeup(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowWakeup(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background p-6 text-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        {slowWakeup && (
+          <p className="text-xs text-muted-foreground max-w-xs">
+            Waking up Momento server... First load after idle can take a few seconds.
+          </p>
+        )}
       </div>
     );
   }
@@ -54,9 +69,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   if (isError) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background p-6 text-center">
-        <p className="text-sm text-muted-foreground">
-          Unable to reach the Momento backend server. Make sure the server is running on port
-          5000.
+        <p className="text-sm text-muted-foreground max-w-sm">
+          Unable to reach the Momento server right now. If it is waking up from sleep, please try
+          again in a moment.
         </p>
         <button
           type="button"

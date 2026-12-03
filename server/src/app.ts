@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import express from 'express';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -22,6 +23,22 @@ export function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
+
+  // Compress JSON & text responses (skip already-compressed image/video proxy streams)
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        if (
+          req.path.startsWith('/api/media/') &&
+          (req.path.endsWith('/thumbnail') || req.path.endsWith('/content'))
+        ) {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    }),
+  );
 
   app.use(
     helmet({
@@ -101,7 +118,7 @@ export function createApp() {
           setHeaders: (res, filePath) => {
             if (filePath.includes(`${path.sep}assets${path.sep}`)) {
               res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
-            } else if (filePath.endsWith('index.html')) {
+            } else if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
               res.setHeader('Cache-Control', 'no-cache');
             }
           },

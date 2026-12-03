@@ -24,10 +24,10 @@ export function useAuth() {
     },
     retry: (failureCount, err: unknown) => {
       const status = (err as { status?: number })?.status;
-      if (status === 401) return false;
-      return failureCount < 2;
+      if (status === 401 || status === 403 || status === 404) return false;
+      return failureCount < 4;
     },
-    retryDelay: 1500,
+    retryDelay: (attemptIndex) => Math.min(8000, 2000 * (attemptIndex + 1)),
     retryOnMount: false,
     refetchOnWindowFocus: false,
     staleTime: 60_000,
@@ -60,6 +60,9 @@ export function useAuth() {
     onSuccess: () => {
       queryClient.setQueryData(['profile'], null);
       queryClient.clear();
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_USER_CACHE' });
+      }
     },
   });
 

@@ -42,6 +42,7 @@ export async function apiFetch<T>(
   url: string,
   options: RequestInit = {},
   retryOnAuth = true,
+  coldStartRetriesLeft = 1,
 ): Promise<T> {
   const method = (options.method || 'GET').toUpperCase();
   const headers = new Headers(options.headers || {});
@@ -57,17 +58,46 @@ export async function apiFetch<T>(
     }
   }
 
-  const res = await fetch(url, {
-    ...options,
-    method,
-    headers,
-    credentials: 'include',
-  });
+  const timeoutController = !options.signal ? new AbortController() : null;
+  const timeoutId = timeoutController
+    ? window.setTimeout(() => timeoutController.abort(), 30_000)
+    : undefined;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      method,
+      headers,
+      credentials: 'include',
+      signal: options.signal ?? timeoutController?.signal,
+    });
+  } catch (err) {
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    // Retry once on transient network blip during cold start for idempotent GETs
+    if (method === 'GET' && coldStartRetriesLeft > 0 && !options.signal?.aborted) {
+      await new Promise((r) => setTimeout(r, 1200));
+      return apiFetch<T>(url, options, retryOnAuth, coldStartRetriesLeft - 1);
+    }
+    throw err;
+  } finally {
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+  }
+
+  // Handle Render cold-start 502/503/504 briefly on safe GET requests
+  if (
+    method === 'GET' &&
+    coldStartRetriesLeft > 0 &&
+    (res.status === 502 || res.status === 503 || res.status === 504)
+  ) {
+    await new Promise((r) => setTimeout(r, 1500));
+    return apiFetch<T>(url, options, retryOnAuth, coldStartRetriesLeft - 1);
+  }
 
   if (res.status === 401 && retryOnAuth && !url.startsWith('/api/auth/')) {
     const refreshed = await attemptRefresh();
     if (refreshed) {
-      return apiFetch<T>(url, options, false);
+      return apiFetch<T>(url, options, false, coldStartRetriesLeft);
     }
   }
 

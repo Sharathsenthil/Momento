@@ -46,25 +46,22 @@ router.use(requireAuth);
 
 router.get('/', async (req, res, next) => {
   try {
-    const user = await User.findById(req.user!.id);
+    const userObjId = new mongoose.Types.ObjectId(req.user!.id);
+    const [user, connectedAccountsCount, linkedFoldersCount, indexedMediaCount] = await Promise.all([
+      User.findById(userObjId),
+      GoogleAccount.countDocuments({ userId: userObjId }),
+      mongoose.connection.models.LinkedFolder
+        ? mongoose.connection.models.LinkedFolder.countDocuments({ userId: userObjId })
+        : Promise.resolve(0),
+      mongoose.connection.models.MediaFile
+        ? mongoose.connection.models.MediaFile.countDocuments({
+            userId: userObjId,
+            isTrashedInDrive: { $ne: true },
+          })
+        : Promise.resolve(0),
+    ]);
     if (!user) {
       throw new AppError(404, 'NOT_FOUND', 'Profile not found');
-    }
-
-    const connectedAccountsCount = await GoogleAccount.countDocuments({ userId: user._id });
-    let linkedFoldersCount = 0;
-    let indexedMediaCount = 0;
-
-    if (mongoose.connection.models.LinkedFolder) {
-      linkedFoldersCount = await mongoose.connection.models.LinkedFolder.countDocuments({
-        userId: user._id,
-      });
-    }
-    if (mongoose.connection.models.MediaFile) {
-      indexedMediaCount = await mongoose.connection.models.MediaFile.countDocuments({
-        userId: user._id,
-        isTrashedInDrive: { $ne: true },
-      });
     }
 
     res.json({
