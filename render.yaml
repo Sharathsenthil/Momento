@@ -10,11 +10,11 @@ services:
       - key: PORT
         value: 10000
       - key: NODE_OPTIONS
-        value: --max-old-space-size=320
+        value: --max-old-space-size=192
       - key: SYNC_CONCURRENCY
         value: "1"
       - key: SYNC_BATCH_SIZE
-        value: "20"
+        value: "15"
       - key: MONGODB_URI
         sync: false
       - key: CLIENT_URL

@@ -11,7 +11,11 @@ import { convertImageToWebpFile, runWithMediaSlot, sharp } from './mediaConcurre
 ffmpeg.setFfprobePath(ffprobeInstaller.path);
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 
-const exiftool = new ExifTool({ taskTimeoutMillis: 15_000, maxProcs: 1 });
+const exiftool = new ExifTool({
+  taskTimeoutMillis: 15_000,
+  maxProcs: 1,
+  maxTasksPerProcess: 25,
+});
 
 export async function shutdownExifTool(): Promise<void> {
   await exiftool.end();

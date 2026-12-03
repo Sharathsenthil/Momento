@@ -13,6 +13,7 @@ export interface ISyncJob extends Document {
   totalDiscovered: number;
   processedCount: number;
   failedCount: number;
+  recoveryAttempts: number;
   errorLogs: {
     fileId?: string;
     fileName?: string;
@@ -40,6 +41,7 @@ const syncJobSchema = new Schema<ISyncJob>(
     totalDiscovered: { type: Number, default: 0 },
     processedCount: { type: Number, default: 0 },
     failedCount: { type: Number, default: 0 },
+    recoveryAttempts: { type: Number, default: 0 },
     errorLogs: {
       type: [
         {

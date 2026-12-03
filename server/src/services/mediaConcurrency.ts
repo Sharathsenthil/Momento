@@ -2,12 +2,13 @@ import fsp from 'fs/promises';
 import path from 'path';
 import heicDecode from 'heic-decode';
 import sharp from 'sharp';
+import { env } from '../config/env.js';
 
 // Disable libvips operation cache and limit internal thread pool to prevent native RSS bloat on 512 MB hosts
 sharp.cache(false);
 sharp.concurrency(1);
 
-const MAX_MEDIA_SLOTS = 2;
+const MAX_MEDIA_SLOTS = env.NODE_ENV === 'production' ? 1 : 2;
 let activeSlots = 0;
 const waitQueue: Array<() => void> = [];
 
@@ -75,11 +76,17 @@ export async function convertImageToWebpFile(params: {
       return { width: meta.width, height: meta.height };
     } catch (sharpErr) {
       const buf = typeof source === 'string' ? await fsp.readFile(source) : source;
-      if (!looksLikeHeifOrHeic(buf)) {
+      if (buf.byteLength > 25 * 1024 * 1024 || !looksLikeHeifOrHeic(buf)) {
         throw sharpErr;
       }
       const decoded = await heicDecode({ buffer: buf });
-      if (!decoded || !decoded.width || !decoded.height || !decoded.data?.length) {
+      if (
+        !decoded ||
+        !decoded.width ||
+        !decoded.height ||
+        !decoded.data?.length ||
+        decoded.width * decoded.height > 32_000_000
+      ) {
         throw sharpErr;
       }
       const rawBuf = Buffer.from(

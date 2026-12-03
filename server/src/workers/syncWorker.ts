@@ -27,6 +27,9 @@ import {
 
 const activeUserSyncs = new Set<string>();
 let schedulerTimer: NodeJS.Timeout | null = null;
+let recoveryTimer: NodeJS.Timeout | null = null;
+const MAX_SYNC_RECOVERY_ATTEMPTS = 2;
+const MAX_SYNC_DOWNLOAD_BYTES = 250 * 1024 * 1024;
 
 async function downloadDriveFileToTemp(
   drive: drive_v3.Drive,
@@ -63,7 +66,9 @@ async function processDriveFile(params: {
     userId,
     googleAccountId,
     driveFileId: file.id,
-  });
+  })
+    .select('_id driveMd5Checksum driveModifiedTime mimeType driveWebViewLink driveThumbnailLink')
+    .lean();
 
   // Skip re-downloading if file content has not changed
   const isUnchanged =
@@ -95,24 +100,43 @@ async function processDriveFile(params: {
   const safeExt = classified.extension.replace(/[^a-z0-9]/gi, '') || 'bin';
   const tempFilePath = path.resolve(env.TEMP_MEDIA_DIR, String(userId), `${String(mediaDocId)}.${safeExt}`);
   const thumbPath = path.resolve(env.THUMBNAIL_CACHE_DIR, String(userId), `${String(mediaDocId)}.webp`);
+  const fileSizeBytes = Number(file.size || 0);
 
   try {
-    await downloadDriveFileToTemp(drive, file.id, tempFilePath);
+    let extracted: Awaited<ReturnType<typeof extractImageMetadataAndThumb>>;
+    if (fileSizeBytes > MAX_SYNC_DOWNLOAD_BYTES) {
+      // Skip downloading >250MB files onto ephemeral Render disk during background sync; rely on Drive timestamps & CDN/proxy
+      const fallbackDate =
+        (driveCreatedTime && !Number.isNaN(driveCreatedTime.getTime()) && driveCreatedTime) ||
+        (driveModifiedTime && !Number.isNaN(driveModifiedTime.getTime()) && driveModifiedTime) ||
+        new Date();
+      extracted = {
+        captureDate: fallbackDate,
+        captureDateSource:
+          driveCreatedTime && !Number.isNaN(driveCreatedTime.getTime())
+            ? 'Drive_createdTime'
+            : 'Drive_modifiedTime',
+        isDateEstimated: true,
+        thumbnailGenerated: false,
+      };
+    } else {
+      await downloadDriveFileToTemp(drive, file.id, tempFilePath);
 
-    const extracted =
-      classified.mediaType === 'image'
-        ? await extractImageMetadataAndThumb({
-            sourcePath: tempFilePath,
-            thumbnailOutputPath: thumbPath,
-            driveCreatedTime,
-            driveModifiedTime,
-          })
-        : await extractVideoMetadataAndThumb({
-            sourcePath: tempFilePath,
-            thumbnailOutputPath: thumbPath,
-            driveCreatedTime,
-            driveModifiedTime,
-          });
+      extracted =
+        classified.mediaType === 'image'
+          ? await extractImageMetadataAndThumb({
+              sourcePath: tempFilePath,
+              thumbnailOutputPath: thumbPath,
+              driveCreatedTime,
+              driveModifiedTime,
+            })
+          : await extractVideoMetadataAndThumb({
+              sourcePath: tempFilePath,
+              thumbnailOutputPath: thumbPath,
+              driveCreatedTime,
+              driveModifiedTime,
+            });
+    }
 
     const saved = await MediaFile.findOneAndUpdate(
       { userId, googleAccountId, driveFileId: file.id },
@@ -146,7 +170,9 @@ async function processDriveFile(params: {
         $addToSet: { folderIds: folderId },
       },
       { upsert: true, new: true },
-    );
+    )
+      .select('_id')
+      .lean();
 
     return { status: 'processed', mediaId: saved?._id ?? mediaDocId };
   } finally {
@@ -472,7 +498,9 @@ export async function runIncrementalAccountSync(
         userId: account.userId,
         googleAccountId: account._id,
         driveFileId: change.fileId,
-      });
+      })
+        .select('_id folderIds driveParentIds')
+        .lean();
 
       const targetFolder = matchingParent
         ? folderByDriveId.get(matchingParent)
@@ -666,6 +694,9 @@ async function processQueuedJobsForUser(userId: string): Promise<void> {
     job.status = 'running';
     job.startedAt = new Date();
     await job.save();
+    console.log(
+      `[sync] Starting ${job.type} job ${String(job._id)} for user ${userId} (recoveryAttempt=${job.recoveryAttempts || 0})`,
+    );
 
     try {
       const account = await GoogleAccount.findOne({
@@ -698,11 +729,15 @@ async function processQueuedJobsForUser(userId: string): Promise<void> {
       job.status = 'completed';
       job.completedAt = new Date();
       await job.save();
+      console.log(
+        `[sync] Completed job ${String(job._id)}: processed=${job.processedCount}, failed=${job.failedCount}`,
+      );
     } catch (err) {
       job.status = 'failed';
       job.completedAt = new Date();
       job.errorLogs.push({ message: (err as Error).message, at: new Date() });
       await job.save();
+      console.error(`[sync] Failed job ${String(job._id)}:`, (err as Error).message);
 
       if (job.linkedFolderId) {
         await LinkedFolder.updateOne(
@@ -718,16 +753,57 @@ export async function recoverInterruptedSyncJobs(): Promise<void> {
   const interrupted = await SyncJob.find({ status: 'running' });
   if (interrupted.length === 0) return;
 
-  await SyncJob.updateMany({ status: 'running' }, { $set: { status: 'queued' } });
-  const userIds = Array.from(new Set(interrupted.map((j) => String(j.userId))));
-  for (const uid of userIds) {
-    if (!activeUserSyncs.has(uid)) {
-      activeUserSyncs.add(uid);
-      void processQueuedJobsForUser(uid).finally(() => {
-        activeUserSyncs.delete(uid);
-      });
+  const exhausted = interrupted.filter((j) => (j.recoveryAttempts || 0) >= MAX_SYNC_RECOVERY_ATTEMPTS);
+  const recoverable = interrupted.filter((j) => (j.recoveryAttempts || 0) < MAX_SYNC_RECOVERY_ATTEMPTS);
+
+  for (const job of exhausted) {
+    job.status = 'failed';
+    job.completedAt = new Date();
+    job.errorLogs.push({
+      message: 'Sync job was interrupted repeatedly across server restarts and paused to prevent crash loops.',
+      at: new Date(),
+    });
+    await job.save();
+    if (job.linkedFolderId) {
+      await LinkedFolder.updateOne(
+        { _id: job.linkedFolderId },
+        {
+          $set: {
+            syncStatus: 'error',
+            lastError: 'Sync interrupted repeatedly across restarts. Please trigger a manual resync.',
+          },
+        },
+      );
     }
+    console.warn(`[syncRecovery] Marked repeatedly interrupted job ${String(job._id)} as failed`);
   }
+
+  if (recoverable.length === 0) return;
+
+  const recoverableIds = recoverable.map((j) => j._id);
+  await SyncJob.updateMany(
+    { _id: { $in: recoverableIds } },
+    { $set: { status: 'queued' }, $inc: { recoveryAttempts: 1 } },
+  );
+
+  const userIds = Array.from(new Set(recoverable.map((j) => String(j.userId))));
+  console.log(
+    `[syncRecovery] Re-queued ${recoverable.length} interrupted sync job(s); resuming in 15s`,
+  );
+
+  // Delay resuming sync briefly so HTTP startup and initial user requests remain fast and within 512MB RAM
+  recoveryTimer = setTimeout(() => {
+    recoveryTimer = null;
+    for (const uid of userIds) {
+      if (!activeUserSyncs.has(uid)) {
+        activeUserSyncs.add(uid);
+        void processQueuedJobsForUser(uid).finally(() => {
+          activeUserSyncs.delete(uid);
+        });
+      }
+    }
+  }, 15_000);
+  recoveryTimer.unref();
 }
 
 export function startBackgroundSyncScheduler(): void {
@@ -757,5 +833,9 @@ export function stopBackgroundSyncScheduler(): void {
   if (schedulerTimer) {
     clearInterval(schedulerTimer);
     schedulerTimer = null;
+  }
+  if (recoveryTimer) {
+    clearTimeout(recoveryTimer);
+    recoveryTimer = null;
   }
 }
