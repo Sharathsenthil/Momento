@@ -4,23 +4,18 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight,
-  ArrowRight,
-  Calendar,
   Camera,
   ChevronLeft,
   ChevronRight,
-  Film,
+  Compass,
   FolderPlus,
   History,
-  Image as ImageIcon,
   Loader2,
   MapPin,
   Pause,
   Play,
   Sparkles,
   TrainFront,
-  TrendingDown,
-  TrendingUp,
   X,
 } from 'lucide-react';
 import { MediaViewerModal } from '@/components/viewer/MediaViewerModal';
@@ -53,7 +48,13 @@ interface YearInsight {
   total: number;
   imageCount: number;
   videoCount: number;
-  months: { month: number; count: number; imageCount: number; videoCount: number }[];
+  months: {
+    month: number;
+    count: number;
+    imageCount: number;
+    videoCount: number;
+    coverMediaId?: string;
+  }[];
   busiestMonth: { month: number; count: number } | null;
   topCities: { name: string; count: number }[];
   topCameras: { name: string; count: number }[];
@@ -63,10 +64,6 @@ interface YearInsight {
 interface MonthComparisonEntry {
   year: number;
   count: number;
-  imageCount: number;
-  videoCount: number;
-  deltaFromPrevYear: number | null;
-  deltaPercent: number | null;
   topCity: string | null;
   sampleItems: MediaFileItem[];
 }
@@ -86,38 +83,42 @@ interface TimelineInsightsResponse {
   onThisDay: {
     month: number;
     day: number;
+    isExactDay?: boolean;
     groups: { year: number; count: number; items: MediaFileItem[] }[];
   };
+}
+
+function formatYearsAgo(year: number, currentYear: number): string {
+  const diff = currentYear - year;
+  if (diff <= 0) return 'This year';
+  if (diff === 1) return 'Last year';
+  return `${diff} years ago`;
 }
 
 export function TimelinePage() {
   const queryClient = useQueryClient();
   const { activeSpaceId, activeSpace } = useSpace();
   const now = useMemo(() => new Date(), []);
-  const [selectedMonthForCompare, setSelectedMonthForCompare] = useState<number>(
-    () => now.getMonth() + 1,
-  );
+  const currentYear = now.getFullYear();
+
+  const [selectedMonthReel, setSelectedMonthReel] = useState<number>(() => now.getMonth() + 1);
   const [activeYear, setActiveYear] = useState<number | null>(null);
   const [isAutoRiding, setIsAutoRiding] = useState(false);
   const [chronologicalOrder, setChronologicalOrder] = useState(true);
   const [focusedPeriod, setFocusedPeriod] = useState<{ year: number; month?: number } | null>(null);
-  const [compareYearA, setCompareYearA] = useState<number | null>(null);
-  const [compareYearB, setCompareYearB] = useState<number | null>(null);
 
-  // Lightbox viewer state
   const [viewerItems, setViewerItems] = useState<MediaFileItem[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
-  // Animated Journey Slideshow modal state
   const [journeyOpen, setJourneyOpen] = useState(false);
   const [journeyIdx, setJourneyIdx] = useState(0);
   const [journeyPlaying, setJourneyPlaying] = useState(true);
 
   const insightsQuery = useQuery({
-    queryKey: ['timeline-insights', activeSpaceId, selectedMonthForCompare],
+    queryKey: ['timeline-insights', activeSpaceId, selectedMonthReel],
     queryFn: () => {
       const params = new URLSearchParams({
-        month: String(selectedMonthForCompare),
+        month: String(selectedMonthReel),
         day: String(now.getDate()),
       });
       if (activeSpaceId) params.set('spaceId', activeSpaceId);
@@ -160,7 +161,6 @@ export function TimelinePage() {
     return chronologicalOrder ? [...list].sort((a, b) => a.year - b.year) : list;
   }, [data?.years, chronologicalOrder]);
 
-  // Keep activeYear valid when data loads or space changes
   useEffect(() => {
     if (orderedYears.length === 0) {
       setActiveYear(null);
@@ -171,23 +171,7 @@ export function TimelinePage() {
     }
   }, [orderedYears, activeYear]);
 
-  // Initialize Year A / Year B comparison defaults
-  useEffect(() => {
-    const descYears = data?.years ?? [];
-    if (descYears.length >= 2) {
-      setCompareYearA((prev) =>
-        prev !== null && descYears.some((y) => y.year === prev) ? prev : descYears[1].year,
-      );
-      setCompareYearB((prev) =>
-        prev !== null && descYears.some((y) => y.year === prev) ? prev : descYears[0].year,
-      );
-    } else if (descYears.length === 1) {
-      setCompareYearA(descYears[0].year);
-      setCompareYearB(descYears[0].year);
-    }
-  }, [data?.years]);
-
-  // Auto-Ride timer gliding the train along the year stations
+  // Auto-Ride timer gliding the train along year chapters
   useEffect(() => {
     if (!isAutoRiding || orderedYears.length <= 1) return;
     const timer = window.setInterval(() => {
@@ -196,7 +180,7 @@ export function TimelinePage() {
         const nextIdx = idx === -1 ? 0 : (idx + 1) % orderedYears.length;
         return orderedYears[nextIdx].year;
       });
-    }, 3500);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [isAutoRiding, orderedYears]);
 
@@ -205,7 +189,7 @@ export function TimelinePage() {
     const chrono = [...(data?.years ?? [])].sort((a, b) => a.year - b.year);
     const slides: { year: number; item: MediaFileItem }[] = [];
     for (const yr of chrono) {
-      for (const item of [...yr.highlights].reverse()) {
+      for (const item of yr.highlights) {
         slides.push({ year: yr.year, item });
       }
     }
@@ -216,7 +200,7 @@ export function TimelinePage() {
     if (!journeyOpen || !journeyPlaying || journeySlides.length <= 1) return;
     const timer = window.setInterval(() => {
       setJourneyIdx((prev) => (prev + 1) % journeySlides.length);
-    }, 3200);
+    }, 3400);
     return () => window.clearInterval(timer);
   }, [journeyOpen, journeyPlaying, journeySlides.length]);
 
@@ -227,7 +211,9 @@ export function TimelinePage() {
       else if (e.key === 'ArrowRight')
         setJourneyIdx((p) => (p + 1) % Math.max(1, journeySlides.length));
       else if (e.key === 'ArrowLeft')
-        setJourneyIdx((p) => (p - 1 + Math.max(1, journeySlides.length)) % Math.max(1, journeySlides.length));
+        setJourneyIdx(
+          (p) => (p - 1 + Math.max(1, journeySlides.length)) % Math.max(1, journeySlides.length),
+        );
       else if (e.key === ' ') {
         e.preventDefault();
         setJourneyPlaying((p) => !p);
@@ -242,15 +228,6 @@ export function TimelinePage() {
     [orderedYears, activeYear],
   );
 
-  const prevStationByYear = useMemo(() => {
-    const chrono = [...(data?.years ?? [])].sort((a, b) => a.year - b.year);
-    const map = new Map<number, YearInsight | undefined>();
-    chrono.forEach((yr, idx) => {
-      map.set(yr.year, idx > 0 ? chrono[idx - 1] : undefined);
-    });
-    return map;
-  }, [data?.years]);
-
   const openViewer = (items: MediaFileItem[], idx: number) => {
     setViewerItems(items);
     setViewerIndex(idx);
@@ -260,7 +237,7 @@ export function TimelinePage() {
     return (
       <div className="flex items-center justify-center py-24 text-sm text-muted-foreground gap-2">
         <Loader2 className="h-5 w-5 animate-spin" />
-        Preparing your Memory Timeline...
+        Opening your memory chapters...
       </div>
     );
   }
@@ -270,19 +247,18 @@ export function TimelinePage() {
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
-            Memory Timeline{activeSpace ? ` · ${activeSpace.name}` : ''}
+            Memory Journey{activeSpace ? ` · ${activeSpace.name}` : ''}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Travel year-by-year through your photos and compare how your memories grew over time.
+            Travel through your years like a storybook and revisit moments from the past.
           </p>
         </div>
         <Card>
           <CardContent className="py-16 text-center space-y-3">
             <TrainFront className="h-10 w-10 mx-auto text-muted-foreground" />
-            <div className="text-base font-medium">No memories on the track yet</div>
+            <div className="text-base font-medium">No memory chapters yet</div>
             <p className="text-sm text-muted-foreground max-w-md mx-auto">
-              Link a Google Drive folder to see your animated year-by-year timeline and monthly
-              comparisons.
+              Link a Google Drive folder to watch your memories unfold year by year.
             </p>
             <Button asChild>
               <Link to="/folders">
@@ -296,37 +272,27 @@ export function TimelinePage() {
     );
   }
 
-  const maxMonthCountInActiveYear = activeStation
-    ? Math.max(1, ...activeStation.months.map((m) => m.count))
-    : 1;
-  const activePrevYear = activeStation ? prevStationByYear.get(activeStation.year) : undefined;
-  const activeYearDelta =
-    activeStation && activePrevYear ? activeStation.total - activePrevYear.total : null;
-  const activeYearDeltaPct =
-    activeStation && activePrevYear && activePrevYear.total > 0
-      ? Math.round(((activeStation.total - activePrevYear.total) / activePrevYear.total) * 100)
-      : null;
-
-  const yearAData = data.years.find((y) => y.year === compareYearA);
-  const yearBData = data.years.find((y) => y.year === compareYearB);
+  const activeMonthsWithPhotos = (activeStation?.months ?? []).filter((m) => m.coverMediaId);
+  const heroHighlight = activeStation?.highlights[0];
+  const secondaryHighlights = (activeStation?.highlights ?? []).slice(1, 7);
+  const monthEntriesWithMedia = data.monthComparison.entries.filter((e) => e.sampleItems.length > 0);
 
   return (
-    <div className="space-y-8 pb-10">
+    <div className="space-y-8 pb-12">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
-              Memory Timeline{activeSpace ? ` · ${activeSpace.name}` : ''}
+              Memory Journey{activeSpace ? ` · ${activeSpace.name}` : ''}
             </h1>
             <Badge variant="secondary" className="gap-1">
-              <TrainFront className="h-3.5 w-3.5 text-primary" />
-              {data.summary.yearsCount} {data.summary.yearsCount === 1 ? 'Year' : 'Years'}
+              <Compass className="h-3.5 w-3.5 text-primary" />
+              {data.summary.yearsCount} {data.summary.yearsCount === 1 ? 'Chapter' : 'Chapters'}
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            {data.summary.totalItems.toLocaleString()} indexed memories · Ride through each year or
-            compare months across time.
+            Look back at how life, places, and moments unfolded across the years.
           </p>
         </div>
 
@@ -335,6 +301,7 @@ export function TimelinePage() {
             type="button"
             variant="outline"
             size="sm"
+            className="rounded-full"
             onClick={() => setChronologicalOrder((v) => !v)}
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -345,6 +312,7 @@ export function TimelinePage() {
               type="button"
               variant={isAutoRiding ? 'default' : 'outline'}
               size="sm"
+              className="rounded-full"
               onClick={() => setIsAutoRiding((v) => !v)}
             >
               {isAutoRiding ? (
@@ -353,7 +321,7 @@ export function TimelinePage() {
                 </>
               ) : (
                 <>
-                  <Play className="h-3.5 w-3.5" /> Auto-Ride Years
+                  <Play className="h-3.5 w-3.5" /> Auto-Ride
                 </>
               )}
             </Button>
@@ -362,6 +330,7 @@ export function TimelinePage() {
             <Button
               type="button"
               size="sm"
+              className="rounded-full"
               onClick={() => {
                 setJourneyIdx(0);
                 setJourneyPlaying(true);
@@ -375,228 +344,65 @@ export function TimelinePage() {
         </div>
       </div>
 
-      {/* SECTION 1: Animated Memory Express Train Rail */}
-      <section className="space-y-4">
-        <div className="rounded-2xl border bg-card/70 backdrop-blur-sm p-4 sm:p-5 space-y-5">
-          {/* Train Track */}
-          <div className="relative overflow-x-auto thin-scrollbar pb-2">
-            <div className="relative min-w-max flex items-center gap-3 sm:gap-5 px-2 pt-5 pb-2">
-              {/* Continuous track rail */}
-              <div
-                aria-hidden="true"
-                className="absolute left-6 right-6 top-[2.15rem] h-1 rounded-full bg-border"
-              />
-              {orderedYears.map((yr) => {
-                const isActive = activeStation?.year === yr.year;
-                return (
-                  <button
-                    key={yr.year}
-                    type="button"
-                    onClick={() => {
-                      setIsAutoRiding(false);
-                      setActiveYear(yr.year);
-                      setFocusedPeriod(null);
-                    }}
-                    className={cn(
-                      'relative z-10 flex flex-col items-center gap-1.5 min-w-[5.25rem] px-3 py-1.5 rounded-xl transition-colors',
-                      isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    <div className="h-6 flex items-center justify-center">
-                      {isActive ? (
-                        <motion.div
-                          layoutId="memory-train-locomotive"
-                          transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                          className="flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-md"
-                        >
-                          <TrainFront className="h-3.5 w-3.5" />
-                          <span>{yr.year}</span>
-                        </motion.div>
-                      ) : (
-                        <span className="h-3.5 w-3.5 rounded-full border-2 border-muted-foreground/60 bg-background transition-transform hover:scale-125" />
-                      )}
-                    </div>
-                    <span className={cn('text-sm font-semibold tabular-nums', isActive && 'text-primary')}>
-                      {yr.year}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
-                      {yr.total.toLocaleString()} items
-                    </span>
-                  </button>
-                );
-              })}
+      {/* SECTION 1: On This Day — What happened on Dec 3 in past years */}
+      {data.onThisDay.groups.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <History className="h-5 w-5 text-primary" />
+            <div>
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
+                {data.onThisDay.isExactDay === false ? 'Around This Time' : 'On This Day'} ·{' '}
+                {MONTH_FULL[data.onThisDay.month - 1]} {data.onThisDay.day}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Revisit what you were capturing on this day in previous years.
+              </p>
             </div>
           </div>
 
-          {/* Active Year Station Carriage */}
-          {activeStation && (
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activeStation.year}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.25, ease: 'easeOut' }}
-                className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2 border-t"
-              >
-                {/* Station Metadata + 12-Month Rhythm Bars */}
-                <div className="lg:col-span-6 space-y-5 pt-2">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex gap-4 overflow-x-auto thin-scrollbar pb-2">
+            {data.onThisDay.groups.map((grp, gIdx) => {
+              const firstItem = grp.items[0];
+              const place = grp.items.find((i) => i.gps?.city)?.gps?.city;
+              return (
+                <motion.div
+                  key={grp.year}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3, delay: gIdx * 0.06 }}
+                  className="w-72 sm:w-80 shrink-0 rounded-2xl border bg-card/80 overflow-hidden shadow-sm"
+                >
+                  <div className="px-4 py-3 flex items-center justify-between border-b bg-muted/20">
                     <div>
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums">
-                          {activeStation.year}
-                        </span>
-                        {activeYearDelta !== null && (
-                          <Badge
-                            variant={activeYearDelta >= 0 ? 'secondary' : 'outline'}
-                            className={cn(
-                              'gap-1 tabular-nums',
-                              activeYearDelta > 0 && 'text-emerald-600 dark:text-emerald-400',
-                              activeYearDelta < 0 && 'text-amber-600 dark:text-amber-400',
-                            )}
-                          >
-                            {activeYearDelta >= 0 ? (
-                              <TrendingUp className="h-3 w-3" />
-                            ) : (
-                              <TrendingDown className="h-3 w-3" />
-                            )}
-                            {activeYearDelta >= 0 ? '+' : ''}
-                            {activeYearDelta} vs {activePrevYear?.year}
-                            {activeYearDeltaPct !== null && ` (${activeYearDeltaPct >= 0 ? '+' : ''}${activeYearDeltaPct}%)`}
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground mt-1.5">
-                        <span className="inline-flex items-center gap-1">
-                          <ImageIcon className="h-3.5 w-3.5" />
-                          {activeStation.imageCount.toLocaleString()} photos
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Film className="h-3.5 w-3.5" />
-                          {activeStation.videoCount.toLocaleString()} videos
-                        </span>
-                        {activeStation.busiestMonth && activeStation.busiestMonth.count > 0 && (
-                          <span className="inline-flex items-center gap-1">
-                            <Calendar className="h-3.5 w-3.5" />
-                            Peak: {MONTH_FULL[activeStation.busiestMonth.month - 1]} (
-                            {activeStation.busiestMonth.count})
-                          </span>
-                        )}
+                      <div className="text-sm font-semibold">{formatYearsAgo(grp.year, currentYear)}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {firstItem
+                          ? new Date(firstItem.captureDate).toLocaleDateString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })
+                          : grp.year}
                       </div>
                     </div>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setFocusedPeriod((prev) =>
-                          prev?.year === activeStation.year && !prev.month
-                            ? null
-                            : { year: activeStation.year },
-                        )
-                      }
-                    >
-                      {focusedPeriod?.year === activeStation.year && !focusedPeriod.month
-                        ? 'Hide photos'
-                        : `View all ${activeStation.year}`}
-                    </Button>
+                    {place && (
+                      <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
+                        <MapPin className="h-3 w-3 text-primary" />
+                        {place}
+                      </Badge>
+                    )}
                   </div>
 
-                  {/* 12-Month Interactive Sparkline */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>Monthly activity (click any month to inspect photos)</span>
-                      <span>Max {maxMonthCountInActiveYear}/mo</span>
-                    </div>
-                    <div className="grid grid-cols-12 gap-1.5 items-end h-28 rounded-xl border bg-muted/20 p-2.5">
-                      {activeStation.months.map((m) => {
-                        const pct = m.count > 0 ? Math.max(12, Math.round((m.count / maxMonthCountInActiveYear) * 100)) : 4;
-                        const isSelected =
-                          focusedPeriod?.year === activeStation.year &&
-                          focusedPeriod?.month === m.month;
-                        return (
-                          <button
-                            key={m.month}
-                            type="button"
-                            disabled={m.count === 0}
-                            onClick={() =>
-                              setFocusedPeriod((prev) =>
-                                prev?.year === activeStation.year && prev?.month === m.month
-                                  ? null
-                                  : { year: activeStation.year, month: m.month },
-                              )
-                            }
-                            title={`${MONTH_FULL[m.month - 1]} ${activeStation.year}: ${m.count} items`}
-                            className={cn(
-                              'group flex flex-col items-center justify-end h-full gap-1 focus-visible:outline-none',
-                              m.count === 0 ? 'opacity-35 cursor-default' : 'cursor-pointer',
-                            )}
-                          >
-                            <span className="text-[10px] text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity tabular-nums">
-                              {m.count}
-                            </span>
-                            <div className="w-full flex-1 flex items-end">
-                              <motion.div
-                                initial={{ height: 0 }}
-                                animate={{ height: `${pct}%` }}
-                                transition={{ duration: 0.35, delay: m.month * 0.02 }}
-                                className={cn(
-                                  'w-full rounded-t-md transition-colors',
-                                  m.count === 0
-                                    ? 'bg-muted'
-                                    : isSelected
-                                      ? 'bg-primary ring-2 ring-primary/40'
-                                      : 'bg-primary/65 group-hover:bg-primary',
-                                )}
-                              />
-                            </div>
-                            <span
-                              className={cn(
-                                'text-[10px] leading-none',
-                                isSelected ? 'font-semibold text-primary' : 'text-muted-foreground',
-                              )}
-                            >
-                              {MONTH_SHORT[m.month - 1][0]}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Top Places & Cameras */}
-                  {(activeStation.topCities.length > 0 || activeStation.topCameras.length > 0) && (
-                    <div className="flex flex-wrap gap-2">
-                      {activeStation.topCities.map((c) => (
-                        <Badge key={c.name} variant="secondary" className="gap-1 text-xs font-normal">
-                          <MapPin className="h-3 w-3 text-primary" />
-                          {c.name} ({c.count})
-                        </Badge>
-                      ))}
-                      {activeStation.topCameras.map((cam) => (
-                        <Badge key={cam.name} variant="outline" className="gap-1 text-xs font-normal">
-                          <Camera className="h-3 w-3 text-muted-foreground" />
-                          {cam.name} ({cam.count})
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Year Highlight Photo Mosaic */}
-                <div className="lg:col-span-6 pt-2">
-                  <div className="grid grid-cols-3 gap-2">
-                    {activeStation.highlights.map((item, idx) => (
-                      <motion.button
+                  <div className="p-2.5 grid grid-cols-2 gap-1.5">
+                    {grp.items.slice(0, 4).map((item, idx) => (
+                      <button
                         key={item.id}
                         type="button"
-                        initial={{ opacity: 0, scale: 0.94 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ duration: 0.25, delay: idx * 0.04 }}
-                        onClick={() => openViewer(activeStation.highlights, idx)}
-                        className="group relative aspect-square rounded-xl overflow-hidden bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        onClick={() => openViewer(grp.items, idx)}
+                        className={cn(
+                          'group relative overflow-hidden rounded-xl bg-muted',
+                          grp.items.length === 1 ? 'col-span-2 aspect-[4/3]' : 'aspect-square',
+                        )}
                       >
                         <img
                           src={`/api/media/${item.id}/thumbnail`}
@@ -609,16 +415,260 @@ export function TimelinePage() {
                             <Play className="h-2.5 w-2.5 fill-white" />
                           </span>
                         )}
-                      </motion.button>
+                      </button>
                     ))}
                   </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* SECTION 2: Memory Express — Animated Year Chapters */}
+      <section className="space-y-4">
+        <div className="rounded-2xl border bg-card/75 backdrop-blur-sm p-4 sm:p-5 space-y-5">
+          {/* Train Rail Track */}
+          <div className="relative overflow-x-auto thin-scrollbar pb-1">
+            <div className="relative min-w-max flex items-center gap-4 sm:gap-6 px-2 pt-4 pb-1">
+              <div
+                aria-hidden="true"
+                className="absolute left-6 right-6 top-[1.9rem] h-1 rounded-full bg-border"
+              />
+              {orderedYears.map((yr) => {
+                const isActive = activeStation?.year === yr.year;
+                const mainPlace = yr.topCities[0]?.name;
+                return (
+                  <button
+                    key={yr.year}
+                    type="button"
+                    onClick={() => {
+                      setIsAutoRiding(false);
+                      setActiveYear(yr.year);
+                      setFocusedPeriod(null);
+                    }}
+                    className={cn(
+                      'relative z-10 flex flex-col items-center gap-1 min-w-[5.5rem] px-3 py-1 rounded-xl transition-colors',
+                      isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <div className="h-6 flex items-center justify-center">
+                      {isActive ? (
+                        <motion.div
+                          layoutId="memory-train-locomotive"
+                          transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+                          className="flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground shadow-md"
+                        >
+                          <TrainFront className="h-3.5 w-3.5" />
+                          <span>{yr.year}</span>
+                        </motion.div>
+                      ) : (
+                        <span className="h-3.5 w-3.5 rounded-full border-2 border-muted-foreground/60 bg-background transition-transform hover:scale-125" />
+                      )}
+                    </div>
+                    <span className={cn('text-sm font-semibold tabular-nums', isActive && 'text-primary')}>
+                      {yr.year}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground truncate max-w-[6.5rem]">
+                      {mainPlace || formatYearsAgo(yr.year, currentYear)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Active Year Chapter Album */}
+          {activeStation && (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeStation.year}
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.28, ease: 'easeOut' }}
+                className="space-y-5 pt-3 border-t"
+              >
+                {/* Chapter Heading & Place/Camera Stamps */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                        Chapter {activeStation.year}
+                      </h2>
+                      <Badge variant="outline" className="font-normal">
+                        {formatYearsAgo(activeStation.year, currentYear)}
+                      </Badge>
+                    </div>
+                    {(activeStation.topCities.length > 0 || activeStation.topCameras.length > 0) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {activeStation.topCities.map((c) => (
+                          <Badge key={c.name} variant="secondary" className="gap-1 text-xs font-normal">
+                            <MapPin className="h-3 w-3 text-primary" />
+                            {c.name}
+                          </Badge>
+                        ))}
+                        {activeStation.topCameras.map((cam) => (
+                          <Badge key={cam.name} variant="outline" className="gap-1 text-xs font-normal">
+                            <Camera className="h-3 w-3 text-muted-foreground" />
+                            {cam.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() =>
+                      setFocusedPeriod((prev) =>
+                        prev?.year === activeStation.year && !prev.month
+                          ? null
+                          : { year: activeStation.year },
+                      )
+                    }
+                  >
+                    {focusedPeriod?.year === activeStation.year && !focusedPeriod.month
+                      ? 'Hide album'
+                      : `Open ${activeStation.year} album`}
+                  </Button>
                 </div>
+
+                {/* Seasonal Memory Collage (moments spread across the whole year) */}
+                {heroHighlight && (
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                    <motion.button
+                      type="button"
+                      initial={{ opacity: 0, scale: 0.97 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.3 }}
+                      onClick={() => openViewer(activeStation.highlights, 0)}
+                      className={cn(
+                        'group relative overflow-hidden rounded-2xl bg-muted text-left',
+                        secondaryHighlights.length > 0
+                          ? 'md:col-span-5 aspect-[4/3] md:aspect-auto md:min-h-[16rem]'
+                          : 'md:col-span-12 aspect-[16/9] max-h-80',
+                      )}
+                    >
+                      <img
+                        src={`/api/media/${heroHighlight.id}/thumbnail`}
+                        alt={heroHighlight.fileName}
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent p-3.5 text-white">
+                        <div className="text-xs font-medium">
+                          {new Date(heroHighlight.captureDate).toLocaleDateString(undefined, {
+                            month: 'long',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                        </div>
+                        {heroHighlight.gps?.city && (
+                          <div className="text-[11px] text-white/80 flex items-center gap-1 mt-0.5">
+                            <MapPin className="h-3 w-3" />
+                            {heroHighlight.gps.city}
+                          </div>
+                        )}
+                      </div>
+                    </motion.button>
+
+                    {secondaryHighlights.length > 0 && (
+                      <div className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {secondaryHighlights.map((item, idx) => (
+                          <motion.button
+                            key={item.id}
+                            type="button"
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={{ duration: 0.25, delay: (idx + 1) * 0.04 }}
+                            onClick={() => openViewer(activeStation.highlights, idx + 1)}
+                            className="group relative aspect-square rounded-2xl overflow-hidden bg-muted text-left"
+                          >
+                            <img
+                              src={`/api/media/${item.id}/thumbnail`}
+                              alt={item.fileName}
+                              loading="lazy"
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2.5 py-1.5 text-[11px] text-white/95">
+                              {new Date(item.captureDate).toLocaleDateString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                              })}
+                              {item.gps?.city ? ` · ${item.gps.city}` : ''}
+                            </div>
+                            {item.mediaType === 'video' && (
+                              <span className="absolute top-2 right-2 rounded-full bg-black/70 p-1 text-white">
+                                <Play className="h-2.5 w-2.5 fill-white" />
+                              </span>
+                            )}
+                          </motion.button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Visual Month-by-Month Photo Filmstrip */}
+                {activeMonthsWithPhotos.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <div className="text-xs text-muted-foreground">
+                      Months in {activeStation.year} (tap any month to browse its memories)
+                    </div>
+                    <div className="flex gap-2.5 overflow-x-auto thin-scrollbar pb-1">
+                      {activeMonthsWithPhotos.map((m) => {
+                        const isSelected =
+                          focusedPeriod?.year === activeStation.year &&
+                          focusedPeriod?.month === m.month;
+                        return (
+                          <button
+                            key={m.month}
+                            type="button"
+                            onClick={() =>
+                              setFocusedPeriod((prev) =>
+                                prev?.year === activeStation.year && prev?.month === m.month
+                                  ? null
+                                  : { year: activeStation.year, month: m.month },
+                              )
+                            }
+                            className={cn(
+                              'group relative w-20 shrink-0 rounded-xl overflow-hidden border bg-muted/30 transition-all',
+                              isSelected
+                                ? 'ring-2 ring-primary border-primary scale-[1.02]'
+                                : 'hover:border-primary/50',
+                            )}
+                          >
+                            <div className="aspect-square overflow-hidden bg-muted">
+                              <img
+                                src={`/api/media/${m.coverMediaId}/thumbnail`}
+                                alt={`${MONTH_FULL[m.month - 1]} ${activeStation.year}`}
+                                loading="lazy"
+                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              />
+                            </div>
+                            <div
+                              className={cn(
+                                'py-1 text-center text-[11px] font-medium',
+                                isSelected ? 'bg-primary text-primary-foreground' : 'bg-card',
+                              )}
+                            >
+                              {MONTH_SHORT[m.month - 1]}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </motion.div>
             </AnimatePresence>
           )}
         </div>
 
-        {/* Inline Expanded Drawer for Clicked Month or Year */}
+        {/* Inline Expanded Month or Year Memory Grid */}
         <AnimatePresence>
           {focusedPeriod && (
             <motion.div
@@ -633,12 +683,7 @@ export function TimelinePage() {
                     <div className="text-sm font-semibold">
                       {focusedPeriod.month
                         ? `${MONTH_FULL[focusedPeriod.month - 1]} ${focusedPeriod.year}`
-                        : `All of ${focusedPeriod.year}`}
-                      {periodMediaQuery.data && (
-                        <span className="ml-2 text-xs font-normal text-muted-foreground">
-                          ({periodMediaQuery.data.items.length} loaded)
-                        </span>
-                      )}
+                        : `${focusedPeriod.year} Memories`}
                     </div>
                     <Button
                       type="button"
@@ -654,7 +699,7 @@ export function TimelinePage() {
                   {periodMediaQuery.isLoading ? (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground py-6">
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Loading photos...
+                      Loading memories...
                     </div>
                   ) : (
                     <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 gap-2">
@@ -682,27 +727,26 @@ export function TimelinePage() {
         </AnimatePresence>
       </section>
 
-      {/* SECTION 2: Same-Month Comparison Across Years (e.g. This December vs Last December) */}
+      {/* SECTION 3: Same-Month Memory Reel Across Years (e.g. Every December side-by-side) */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
-              {MONTH_FULL[selectedMonthForCompare - 1]} Across the Years
+              Every {MONTH_FULL[selectedMonthReel - 1]} Through Time
             </h2>
             <p className="text-xs text-muted-foreground">
-              See how your {MONTH_FULL[selectedMonthForCompare - 1]} photos &amp; videos changed from
-              year to year.
+              See how your {MONTH_FULL[selectedMonthReel - 1]} moments evolved from year to year.
             </p>
           </div>
           <div className="flex flex-wrap gap-1">
             {MONTH_SHORT.map((label, idx) => {
               const mNum = idx + 1;
-              const active = selectedMonthForCompare === mNum;
+              const active = selectedMonthReel === mNum;
               return (
                 <button
                   key={label}
                   type="button"
-                  onClick={() => setSelectedMonthForCompare(mNum)}
+                  onClick={() => setSelectedMonthReel(mNum)}
                   className={cn(
                     'rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
                     active
@@ -717,180 +761,76 @@ export function TimelinePage() {
           </div>
         </div>
 
-        <div className="flex gap-3 overflow-x-auto thin-scrollbar pb-2">
-          {data.monthComparison.entries.map((entry, idx) => (
-            <div key={entry.year} className="flex items-center gap-3 shrink-0">
-              {idx > 0 && (
-                <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0 hidden sm:block" />
-              )}
+        {monthEntriesWithMedia.length === 0 ? (
+          <Card>
+            <CardContent className="py-10 text-center text-xs text-muted-foreground">
+              No {MONTH_FULL[selectedMonthReel - 1]} memories captured yet. Pick another month
+              above to look back.
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="flex gap-4 overflow-x-auto thin-scrollbar pb-2">
+            {monthEntriesWithMedia.map((entry, idx) => (
               <motion.div
-                initial={{ opacity: 0, y: 10 }}
+                key={entry.year}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.25, delay: idx * 0.05 }}
-                className="w-60 rounded-2xl border bg-card p-3.5 space-y-3"
+                className="w-64 sm:w-72 shrink-0 rounded-2xl border bg-card overflow-hidden flex flex-col"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 bg-muted/20">
                   <div>
                     <div className="text-sm font-semibold">
-                      {MONTH_SHORT[selectedMonthForCompare - 1]} {entry.year}
+                      {MONTH_FULL[selectedMonthReel - 1]} {entry.year}
                     </div>
-                    <div className="text-2xl font-bold tabular-nums mt-0.5">{entry.count}</div>
                     <div className="text-[11px] text-muted-foreground">
-                      {entry.imageCount} photos · {entry.videoCount} videos
+                      {formatYearsAgo(entry.year, currentYear)}
                     </div>
                   </div>
-                  {entry.deltaFromPrevYear !== null && (
-                    <Badge
-                      variant="secondary"
-                      className={cn(
-                        'text-[11px] tabular-nums shrink-0',
-                        entry.deltaFromPrevYear > 0 && 'text-emerald-600 dark:text-emerald-400',
-                        entry.deltaFromPrevYear < 0 && 'text-amber-600 dark:text-amber-400',
-                      )}
-                    >
-                      {entry.deltaFromPrevYear >= 0 ? '+' : ''}
-                      {entry.deltaFromPrevYear}
-                      {entry.deltaPercent !== null
-                        ? ` (${entry.deltaPercent >= 0 ? '+' : ''}${entry.deltaPercent}%)`
-                        : ''}
+                  {entry.topCity && (
+                    <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
+                      <MapPin className="h-3 w-3 text-primary" />
+                      {entry.topCity}
                     </Badge>
                   )}
                 </div>
 
-                {entry.topCity && (
-                  <div className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <MapPin className="h-3 w-3 text-primary" />
-                    {entry.topCity}
-                  </div>
-                )}
+                <div className="p-2.5 grid grid-cols-2 gap-1.5 flex-1">
+                  {entry.sampleItems.map((item, sIdx) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => openViewer(entry.sampleItems, sIdx)}
+                      className={cn(
+                        'group relative overflow-hidden rounded-xl bg-muted',
+                        entry.sampleItems.length === 1 ? 'col-span-2 aspect-[4/3]' : 'aspect-square',
+                      )}
+                    >
+                      <img
+                        src={`/api/media/${item.id}/thumbnail`}
+                        alt={item.fileName}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    </button>
+                  ))}
+                </div>
 
-                {entry.sampleItems.length > 0 ? (
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {entry.sampleItems.map((item, sIdx) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => openViewer(entry.sampleItems, sIdx)}
-                        className="aspect-square rounded-md overflow-hidden bg-muted"
-                      >
-                        <img
-                          src={`/api/media/${item.id}/thumbnail`}
-                          alt={item.fileName}
-                          loading="lazy"
-                          className="h-full w-full object-cover hover:scale-105 transition-transform"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="h-12 rounded-lg border border-dashed flex items-center justify-center text-[11px] text-muted-foreground">
-                    No photos this {MONTH_SHORT[selectedMonthForCompare - 1]}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveYear(entry.year);
+                    setFocusedPeriod({ year: entry.year, month: selectedMonthReel });
+                  }}
+                  className="px-3.5 py-2 border-t text-xs font-medium text-primary hover:bg-accent/50 transition-colors text-left"
+                >
+                  Open {MONTH_SHORT[selectedMonthReel - 1]} {entry.year} →
+                </button>
               </motion.div>
-            </div>
-          ))}
-        </div>
-
-        {/* Quick 2-Year Side-by-Side Comparison */}
-        {data.years.length >= 2 && yearAData && yearBData && (
-          <Card>
-            <CardContent className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-medium">Compare years:</span>
-                <select
-                  aria-label="First comparison year"
-                  className="h-8 rounded-lg border bg-background px-2 text-xs font-medium"
-                  value={compareYearA ?? ''}
-                  onChange={(e) => setCompareYearA(Number(e.target.value))}
-                >
-                  {data.years.map((y) => (
-                    <option key={y.year} value={y.year}>
-                      {y.year}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-xs text-muted-foreground">vs</span>
-                <select
-                  aria-label="Second comparison year"
-                  className="h-8 rounded-lg border bg-background px-2 text-xs font-medium"
-                  value={compareYearB ?? ''}
-                  onChange={(e) => setCompareYearB(Number(e.target.value))}
-                >
-                  {data.years.map((y) => (
-                    <option key={y.year} value={y.year}>
-                      {y.year}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-4 text-xs">
-                <div>
-                  <span className="font-semibold">{yearAData.year}:</span>{' '}
-                  {yearAData.total.toLocaleString()} items ({yearAData.imageCount} photos,{' '}
-                  {yearAData.videoCount} videos)
-                </div>
-                <div>
-                  <span className="font-semibold">{yearBData.year}:</span>{' '}
-                  {yearBData.total.toLocaleString()} items ({yearBData.imageCount} photos,{' '}
-                  {yearBData.videoCount} videos)
-                </div>
-                <Badge variant="outline" className="tabular-nums">
-                  Diff: {yearBData.total - yearAData.total >= 0 ? '+' : ''}
-                  {(yearBData.total - yearAData.total).toLocaleString()}
-                  {yearAData.total > 0 &&
-                    ` (${Math.round(((yearBData.total - yearAData.total) / yearAData.total) * 100) >= 0 ? '+' : ''}${Math.round(((yearBData.total - yearAData.total) / yearAData.total) * 100)}%)`}
-                </Badge>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-      </section>
-
-      {/* SECTION 3: On This Day Flashback */}
-      {data.onThisDay.groups.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center gap-2">
-            <History className="h-5 w-5 text-primary" />
-            <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
-              On This Day · {MONTH_FULL[data.onThisDay.month - 1]} {data.onThisDay.day}
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {data.onThisDay.groups.map((grp) => (
-              <Card key={grp.year}>
-                <CardContent className="p-4 space-y-2.5">
-                  <div className="flex items-center justify-between text-sm font-semibold">
-                    <span>{grp.year}</span>
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {grp.count} {grp.count === 1 ? 'memory' : 'memories'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {grp.items.map((item, idx) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => openViewer(grp.items, idx)}
-                        className="aspect-square rounded-lg overflow-hidden bg-muted"
-                      >
-                        <img
-                          src={`/api/media/${item.id}/thumbnail`}
-                          alt={item.fileName}
-                          loading="lazy"
-                          className="h-full w-full object-cover hover:scale-105 transition-transform"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       {/* Full-Screen Journey Slideshow Modal */}
       <AnimatePresence>
@@ -1001,7 +941,7 @@ export function TimelinePage() {
               </button>
             </div>
 
-            <div className="px-6 pb-5 flex items-center justify-center gap-1.5">
+            <div className="px-6 pb-5 flex items-center justify-center gap-1.5 flex-wrap">
               {journeySlides.map((s, i) => (
                 <button
                   key={`${s.year}-${s.item.id}`}
@@ -1019,7 +959,7 @@ export function TimelinePage() {
         )}
       </AnimatePresence>
 
-      {/* Standard Full-Screen Media Viewer */}
+      {/* Full-Screen Media Viewer */}
       <MediaViewerModal
         items={viewerItems}
         currentIndex={viewerIndex}

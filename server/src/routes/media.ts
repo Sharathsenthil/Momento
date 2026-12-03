@@ -404,6 +404,7 @@ router.get('/timeline-insights', async (req, res, next) => {
     const [yearMonthAgg, cityAgg, cameraAgg, dateRangeAgg, onThisDayDocs] = await Promise.all([
       MediaFile.aggregate([
         { $match: baseFilter },
+        { $sort: { captureDate: -1 } },
         {
           $group: {
             _id: {
@@ -413,6 +414,7 @@ router.get('/timeline-insights', async (req, res, next) => {
             count: { $sum: 1 },
             imageCount: { $sum: { $cond: [{ $eq: ['$mediaType', 'image'] }, 1, 0] } },
             videoCount: { $sum: { $cond: [{ $eq: ['$mediaType', 'video'] }, 1, 0] } },
+            coverMediaId: { $first: '$_id' },
           },
         },
         { $sort: { '_id.year': -1, '_id.month': 1 } },
@@ -467,15 +469,25 @@ router.get('/timeline-insights', async (req, res, next) => {
       total: number;
       imageCount: number;
       videoCount: number;
-      monthsMap: Map<number, { count: number; imageCount: number; videoCount: number }>;
+      monthsMap: Map<
+        number,
+        {
+          count: number;
+          imageCount: number;
+          videoCount: number;
+          coverMediaId?: mongoose.Types.ObjectId;
+        }
+      >;
     };
 
     const yearBuckets = new Map<number, YearBucket>();
+    const allMonthCoverIds: mongoose.Types.ObjectId[] = [];
     for (const row of yearMonthAgg as {
       _id: { year: number; month: number };
       count: number;
       imageCount: number;
       videoCount: number;
+      coverMediaId?: mongoose.Types.ObjectId;
     }[]) {
       const yr = row._id.year;
       if (!yr) continue;
@@ -491,7 +503,11 @@ router.get('/timeline-insights', async (req, res, next) => {
         count: row.count,
         imageCount: row.imageCount,
         videoCount: row.videoCount,
+        coverMediaId: row.coverMediaId,
       });
+      if (row.coverMediaId) {
+        allMonthCoverIds.push(row.coverMediaId);
+      }
     }
 
     const sortedYearNums = Array.from(yearBuckets.keys()).sort((a, b) => b - a);
@@ -514,54 +530,74 @@ router.get('/timeline-insights', async (req, res, next) => {
       }
     }
 
-    // Fetch up to 6 highlight items per year and up to 4 sample items per year for targetMonth
+    // Fetch up to 6 highlight items per year, monthly cover docs, and up to 4 sample items per year for targetMonth
     const cappedYears = sortedYearNums.slice(0, 20);
-    const [yearHighlightsList, monthSamplesList, monthTopCityList] = await Promise.all([
-      Promise.all(
-        cappedYears.map((yr) =>
-          MediaFile.find({
-            ...baseFilter,
-            captureDate: {
-              $gte: new Date(Date.UTC(yr, 0, 1, 0, 0, 0)),
-              $lt: new Date(Date.UTC(yr + 1, 0, 1, 0, 0, 0)),
-            },
-          })
-            .sort({ captureDate: -1 })
-            .limit(6)
-            .lean(),
+    const [yearHighlightsList, monthSamplesList, monthTopCityList, monthCoverDocs, nearbyDocs] =
+      await Promise.all([
+        Promise.all(
+          cappedYears.map((yr) =>
+            MediaFile.find({
+              ...baseFilter,
+              captureDate: {
+                $gte: new Date(Date.UTC(yr, 0, 1, 0, 0, 0)),
+                $lt: new Date(Date.UTC(yr + 1, 0, 1, 0, 0, 0)),
+              },
+            })
+              .sort({ captureDate: -1 })
+              .limit(6)
+              .lean(),
+          ),
         ),
-      ),
-      Promise.all(
-        cappedYears.map((yr) =>
-          MediaFile.find({
-            ...baseFilter,
-            captureDate: {
-              $gte: new Date(Date.UTC(yr, targetMonth - 1, 1, 0, 0, 0)),
-              $lt: new Date(Date.UTC(yr, targetMonth, 1, 0, 0, 0)),
-            },
-          })
-            .sort({ captureDate: -1 })
-            .limit(4)
-            .lean(),
+        Promise.all(
+          cappedYears.map((yr) =>
+            MediaFile.find({
+              ...baseFilter,
+              captureDate: {
+                $gte: new Date(Date.UTC(yr, targetMonth - 1, 1, 0, 0, 0)),
+                $lt: new Date(Date.UTC(yr, targetMonth, 1, 0, 0, 0)),
+              },
+            })
+              .sort({ captureDate: -1 })
+              .limit(4)
+              .lean(),
+          ),
         ),
-      ),
-      MediaFile.aggregate([
-        {
-          $match: {
-            ...baseFilter,
-            'gps.city': { $nin: [null, ''] },
-            $expr: { $eq: [{ $month: '$captureDate' }, targetMonth] },
+        MediaFile.aggregate([
+          {
+            $match: {
+              ...baseFilter,
+              'gps.city': { $nin: [null, ''] },
+              $expr: { $eq: [{ $month: '$captureDate' }, targetMonth] },
+            },
           },
-        },
-        {
-          $group: {
-            _id: { year: { $year: '$captureDate' }, city: '$gps.city' },
-            count: { $sum: 1 },
+          {
+            $group: {
+              _id: { year: { $year: '$captureDate' }, city: '$gps.city' },
+              count: { $sum: 1 },
+            },
           },
-        },
-        { $sort: { '_id.year': -1, count: -1 } },
-      ]),
-    ]);
+          { $sort: { '_id.year': -1, count: -1 } },
+        ]),
+        allMonthCoverIds.length > 0
+          ? MediaFile.find({ _id: { $in: allMonthCoverIds } }).lean()
+          : Promise.resolve([]),
+        onThisDayDocs.length === 0
+          ? MediaFile.find({
+              ...baseFilter,
+              $expr: {
+                $and: [
+                  { $eq: [{ $month: '$captureDate' }, targetMonth] },
+                  { $lte: [{ $abs: { $subtract: [{ $dayOfMonth: '$captureDate' }, targetDay] } }, 4] },
+                ],
+              },
+            })
+              .sort({ captureDate: -1 })
+              .limit(24)
+              .lean()
+          : Promise.resolve([]),
+      ]);
+
+    const monthCoverById = new Map(monthCoverDocs.map((d) => [String(d._id), d]));
 
     const monthTopCityMap = new Map<number, string>();
     for (const row of monthTopCityList as { _id: { year: number; city: string } }[]) {
@@ -580,13 +616,29 @@ router.get('/timeline-insights', async (req, res, next) => {
           count: stats?.count ?? 0,
           imageCount: stats?.imageCount ?? 0,
           videoCount: stats?.videoCount ?? 0,
+          coverMediaId: stats?.coverMediaId ? String(stats.coverMediaId) : undefined,
         };
       });
       const busiest = months.reduce<{ month: number; count: number } | null>(
         (best, cur) => (cur.count > (best?.count ?? 0) ? { month: cur.month, count: cur.count } : best),
         null,
       );
-      const rawHighlights = yearHighlightsList[idx] || [];
+
+      // Prefer 1 representative memory per active month across the year so the collage shows growth through the year
+      const seasonalPicks = months
+        .filter((m) => m.coverMediaId)
+        .map((m) => monthCoverById.get(m.coverMediaId!))
+        .filter((d): d is NonNullable<typeof d> => Boolean(d));
+      const fallbackPicks = yearHighlightsList[idx] || [];
+      const mergedMap = new Map<string, (typeof fallbackPicks)[number]>();
+      for (const d of [...seasonalPicks, ...fallbackPicks]) {
+        if (mergedMap.size >= 8) break;
+        if (!mergedMap.has(String(d._id))) {
+          mergedMap.set(String(d._id), d);
+        }
+      }
+      const rawHighlights = Array.from(mergedMap.values());
+
       return {
         year: yr,
         total: bucket.total,
@@ -638,9 +690,11 @@ router.get('/timeline-insights', async (req, res, next) => {
       };
     });
 
-    // Group "On This Day" memories by year (newest first)
+    // Group "On This Day" (or nearby week if exact day has none) memories by year
+    const sourceFlashbacks = onThisDayDocs.length > 0 ? onThisDayDocs : nearbyDocs;
+    const isExactDayMatch = onThisDayDocs.length > 0;
     const onThisDayByYear = new Map<number, ReturnType<typeof serializeMedia>[]>();
-    for (const doc of onThisDayDocs) {
+    for (const doc of sourceFlashbacks) {
       const yr = new Date(doc.captureDate).getUTCFullYear();
       const list = onThisDayByYear.get(yr) || [];
       if (list.length < 8) {
@@ -671,6 +725,7 @@ router.get('/timeline-insights', async (req, res, next) => {
       onThisDay: {
         month: targetMonth,
         day: targetDay,
+        isExactDay: isExactDayMatch,
         groups: onThisDayGroups,
       },
     });
