@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -25,13 +25,6 @@ import { TimelineGallery, type TimelineNavYear } from '@/components/gallery/Time
 import { MediaViewerModal } from '@/components/viewer/MediaViewerModal';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
@@ -72,9 +65,27 @@ export function GalleryPage({
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [albumDialogOpen, setAlbumDialogOpen] = useState(false);
+  const [albumMenuOpen, setAlbumMenuOpen] = useState(false);
+  const [showNewAlbumForm, setShowNewAlbumForm] = useState(false);
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [actionBanner, setActionBanner] = useState<string | null>(null);
+  const albumMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!albumMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (albumMenuRef.current && !albumMenuRef.current.contains(e.target as Node)) {
+        setAlbumMenuOpen(false);
+        setShowNewAlbumForm(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [albumMenuOpen]);
 
   useEffect(() => {
     const qParam = searchParams.get('q') || '';
@@ -163,7 +174,7 @@ export function GalleryPage({
 
   const albumsQuery = useQuery({
     queryKey: ['albums', activeSpaceId],
-    enabled: albumDialogOpen,
+    enabled: albumMenuOpen || selectionMode,
     queryFn: () =>
       apiFetch<{ albums: AlbumSummary[] }>(
         activeSpaceId ? `/api/albums?spaceId=${activeSpaceId}` : '/api/albums',
@@ -207,7 +218,8 @@ export function GalleryPage({
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['album-detail'] });
-      setAlbumDialogOpen(false);
+      setAlbumMenuOpen(false);
+      setShowNewAlbumForm(false);
       setSelectionMode(false);
       setSelectedIds(new Set());
       setActionBanner(
@@ -234,7 +246,8 @@ export function GalleryPage({
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['albums'] });
       setNewAlbumTitle('');
-      setAlbumDialogOpen(false);
+      setAlbumMenuOpen(false);
+      setShowNewAlbumForm(false);
       setSelectionMode(false);
       setSelectedIds(new Set());
       setActionBanner(
@@ -336,6 +349,8 @@ export function GalleryPage({
                 setActionBanner(null);
                 if (selectionMode) {
                   setSelectionMode(false);
+                  setAlbumMenuOpen(false);
+                  setShowNewAlbumForm(false);
                   setSelectedIds(new Set());
                 } else {
                   setSelectionMode(true);
@@ -442,6 +457,8 @@ export function GalleryPage({
               className="h-8 rounded-full text-xs"
               onClick={() => {
                 setSelectionMode(false);
+                setAlbumMenuOpen(false);
+                setShowNewAlbumForm(false);
                 setSelectedIds(new Set());
               }}
             >
@@ -473,16 +490,125 @@ export function GalleryPage({
               <span>{view === 'favorites' ? 'Unfavorite' : 'Favorite'}</span>
             </Button>
 
-            <Button
-              type="button"
-              size="sm"
-              className="h-8 rounded-full text-xs"
-              disabled={selectedList.length === 0}
-              onClick={() => setAlbumDialogOpen(true)}
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              <span>Add to Album</span>
-            </Button>
+            <div className="relative" ref={albumMenuRef}>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 rounded-full text-xs"
+                disabled={selectedList.length === 0}
+                aria-expanded={albumMenuOpen}
+                onClick={() => {
+                  setAlbumMenuOpen((v) => !v);
+                  setShowNewAlbumForm(false);
+                }}
+              >
+                <FolderPlus className="h-3.5 w-3.5" />
+                <span>Add to Album</span>
+              </Button>
+
+              {albumMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl border bg-popover text-popover-foreground p-2.5 shadow-2xl z-30 space-y-2">
+                  <div className="flex items-center justify-between px-1.5 py-0.5">
+                    <span className="text-xs font-semibold">
+                      Add {selectedList.length} {selectedList.length === 1 ? 'item' : 'items'} to album
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAlbumMenuOpen(false);
+                        setShowNewAlbumForm(false);
+                      }}
+                      className="text-muted-foreground hover:text-foreground p-0.5"
+                      aria-label="Close album menu"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {albumsQuery.isLoading ? (
+                    <div className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Loading albums...
+                    </div>
+                  ) : (albumsQuery.data?.albums ?? []).length === 0 ? (
+                    <div className="px-2 py-2 text-xs text-muted-foreground">
+                      No albums yet. Create one below.
+                    </div>
+                  ) : (
+                    <div className="max-h-56 overflow-y-auto space-y-1">
+                      {albumsQuery.data!.albums.map((alb) => (
+                        <button
+                          key={alb.id}
+                          type="button"
+                          disabled={batchAddToAlbumMutation.isPending}
+                          onClick={() =>
+                            batchAddToAlbumMutation.mutate({
+                              albumId: alb.id,
+                              albumTitle: alb.title,
+                              mediaIds: selectedList,
+                            })
+                          }
+                          className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-accent active:bg-accent/80 transition-colors"
+                        >
+                          <span className="font-medium truncate">{alb.title}</span>
+                          <span className="text-xs text-muted-foreground shrink-0">
+                            {alb.itemCount} {alb.itemCount === 1 ? 'item' : 'items'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="border-t pt-2">
+                    {!showNewAlbumForm ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowNewAlbumForm(true)}
+                        className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-primary hover:bg-accent transition-colors"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>New Album</span>
+                      </button>
+                    ) : (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!newAlbumTitle.trim() || selectedList.length === 0) return;
+                          createAndAddAlbumMutation.mutate({
+                            title: newAlbumTitle.trim(),
+                            mediaIds: selectedList,
+                          });
+                        }}
+                        className="flex items-center gap-1.5"
+                      >
+                        <Input
+                          value={newAlbumTitle}
+                          onChange={(e) => setNewAlbumTitle(e.target.value)}
+                          placeholder="New album name..."
+                          className="h-9 flex-1"
+                          required
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={
+                            !newAlbumTitle.trim() ||
+                            selectedList.length === 0 ||
+                            createAndAddAlbumMutation.isPending
+                          }
+                        >
+                          {createAndAddAlbumMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            'Add'
+                          )}
+                        </Button>
+                      </form>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -539,94 +665,6 @@ export function GalleryPage({
           }
         />
       )}
-
-      <Dialog open={albumDialogOpen} onOpenChange={setAlbumDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              Add {selectedList.length} {selectedList.length === 1 ? 'Item' : 'Items'} to Album
-            </DialogTitle>
-            <DialogDescription>
-              Pick an existing album or create a new one below.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newAlbumTitle.trim() || selectedList.length === 0) return;
-                createAndAddAlbumMutation.mutate({
-                  title: newAlbumTitle.trim(),
-                  mediaIds: selectedList,
-                });
-              }}
-              className="flex items-center gap-2"
-            >
-              <Input
-                value={newAlbumTitle}
-                onChange={(e) => setNewAlbumTitle(e.target.value)}
-                placeholder="New album name..."
-                required
-              />
-              <Button
-                type="submit"
-                disabled={
-                  !newAlbumTitle.trim() ||
-                  selectedList.length === 0 ||
-                  createAndAddAlbumMutation.isPending
-                }
-              >
-                {createAndAddAlbumMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Plus className="h-4 w-4" />
-                )}
-                New Album
-              </Button>
-            </form>
-
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Existing Albums
-              </div>
-              {albumsQuery.isLoading ? (
-                <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Loading albums...
-                </div>
-              ) : (albumsQuery.data?.albums ?? []).length === 0 ? (
-                <div className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
-                  No existing albums yet. Create your first album above.
-                </div>
-              ) : (
-                <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
-                  {albumsQuery.data!.albums.map((alb) => (
-                    <button
-                      key={alb.id}
-                      type="button"
-                      disabled={batchAddToAlbumMutation.isPending}
-                      onClick={() =>
-                        batchAddToAlbumMutation.mutate({
-                          albumId: alb.id,
-                          albumTitle: alb.title,
-                          mediaIds: selectedList,
-                        })
-                      }
-                      className="w-full flex items-center justify-between gap-2 rounded-xl border bg-muted/20 hover:bg-accent px-3.5 py-2.5 text-left text-sm transition-colors"
-                    >
-                      <span className="font-medium truncate">{alb.title}</span>
-                      <span className="text-xs text-muted-foreground shrink-0">
-                        {alb.itemCount} {alb.itemCount === 1 ? 'item' : 'items'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <MediaViewerModal
         items={allItems}

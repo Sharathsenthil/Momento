@@ -82,6 +82,7 @@ export function MediaViewerModal({
   const [swipeDragX, setSwipeDragX] = useState(0);
   const [showOriginalRes, setShowOriginalRes] = useState(false);
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
+  const [showViewerNewAlbum, setShowViewerNewAlbum] = useState(false);
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
@@ -158,6 +159,7 @@ export function MediaViewerModal({
       queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['album-detail'] });
       setNewAlbumTitle('');
+      setShowViewerNewAlbum(false);
       setAlbumPickerOpen(false);
     },
   });
@@ -168,6 +170,7 @@ export function MediaViewerModal({
     setSwipeDragX(0);
     setShowOriginalRes(false);
     setAlbumPickerOpen(false);
+    setShowViewerNewAlbum(false);
     setMoreMenuOpen(false);
     setLoadedSrc(null);
   }, [currentIndex]);
@@ -862,39 +865,9 @@ export function MediaViewerModal({
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newAlbumTitle.trim() || createAndAddAlbumMutation.isPending) return;
-                  createAndAddAlbumMutation.mutate({
-                    title: newAlbumTitle.trim(),
-                    mediaId: item.id,
-                  });
-                }}
-                className="flex items-center gap-1.5"
-              >
-                <input
-                  value={newAlbumTitle}
-                  onChange={(e) => setNewAlbumTitle(e.target.value)}
-                  placeholder="New album name..."
-                  className="h-8 flex-1 min-w-0 rounded-lg border border-white/15 bg-white/10 px-2.5 text-base md:text-xs text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-white/40"
-                />
-                <button
-                  type="submit"
-                  disabled={!newAlbumTitle.trim() || createAndAddAlbumMutation.isPending}
-                  aria-label="Create album and add photo"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-black hover:bg-white/90 disabled:opacity-40"
-                >
-                  {createAndAddAlbumMutation.isPending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
-                </button>
-              </form>
               {(albumsQuery.data?.albums ?? []).length === 0 ? (
                 <div className="text-xs text-white/55 px-1 py-1.5">
-                  No existing albums yet. Create one above.
+                  No existing albums yet. Create one below.
                 </div>
               ) : (
                 <div className="max-h-48 overflow-y-auto space-y-0.5">
@@ -913,6 +886,49 @@ export function MediaViewerModal({
                   ))}
                 </div>
               )}
+              <div className="border-t border-white/10 pt-2">
+                {!showViewerNewAlbum ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowViewerNewAlbum(true)}
+                    className="w-full flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/10"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>New Album</span>
+                  </button>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!newAlbumTitle.trim() || createAndAddAlbumMutation.isPending) return;
+                      createAndAddAlbumMutation.mutate({
+                        title: newAlbumTitle.trim(),
+                        mediaId: item.id,
+                      });
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      value={newAlbumTitle}
+                      onChange={(e) => setNewAlbumTitle(e.target.value)}
+                      placeholder="New album name..."
+                      className="h-8 flex-1 min-w-0 rounded-lg border border-white/15 bg-white/10 px-2.5 text-base md:text-xs text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-white/40"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newAlbumTitle.trim() || createAndAddAlbumMutation.isPending}
+                      aria-label="Create album and add photo"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-black hover:bg-white/90 disabled:opacity-40"
+                    >
+                      {createAndAddAlbumMutation.isPending ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="h-4 w-4" />
+                      )}
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
           )}
         </div>
