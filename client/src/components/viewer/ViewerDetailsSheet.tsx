@@ -86,7 +86,7 @@ export function ViewerDetailsSheet({
         }
         sheetDragRef.current.active = false;
       }}
-      className="flex-1 md:flex-none md:w-96 lg:w-[400px] md:border-l border-white/10 bg-black md:bg-zinc-950/95 px-4 pt-3 pb-28 md:pt-20 md:pb-24 overflow-y-auto shrink-0"
+      className="flex-1 md:flex-none md:w-96 lg:w-[400px] md:border-l border-white/10 bg-black md:bg-zinc-950/95 px-4 pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-20 md:pb-24 overflow-y-auto shrink-0"
     >
       <motion.div style={{ y: activePullY, willChange: 'transform' }} className="space-y-3">
       {/* Mobile pull handle */}

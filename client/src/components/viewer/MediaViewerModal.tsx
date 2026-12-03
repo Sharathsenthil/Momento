@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useTransform } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion, useTransform } from 'motion/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft,
@@ -121,7 +121,9 @@ export function MediaViewerModal({
     panY,
     sheetPullY,
     bindGestures,
-    applyDoubleTapZoom,
+    handleStageDoubleClick,
+    zoomByStep,
+    resetZoomAnimated,
     commitSlideNavigation,
     animateCloseToHero,
   } = useViewerGestures({
@@ -171,14 +173,35 @@ export function MediaViewerModal({
     }
   }, [currentIndex, items]);
 
-  // Desktop keyboard navigation
+  // Prevent background page scrolling & iOS rubber-band overscroll while viewer is open
+  useEffect(() => {
+    if (currentIndex === null || !item) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.documentElement.style.overscrollBehavior = prevOverscroll;
+    };
+  }, [currentIndex, item]);
+
+  // Desktop keyboard navigation & zoom shortcuts
   useEffect(() => {
     if (currentIndex === null || !item) return;
 
     const handleKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        if (e.key === 'Escape') target.blur();
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (showInfo) {
           setShowInfo(false);
+        } else if (isZoomed) {
+          resetZoomAnimated();
         } else {
           animateCloseToHero();
         }
@@ -186,6 +209,18 @@ export function MediaViewerModal({
         commitSlideNavigation('prev');
       } else if (e.key === 'ArrowRight' && hasNext) {
         commitSlideNavigation('next');
+      } else if (e.key === 'Home' && items.length > 0 && currentIndex > 0) {
+        onNavigate(0);
+      } else if (e.key === 'End' && items.length > 0 && currentIndex < items.length - 1) {
+        onNavigate(items.length - 1);
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        zoomByStep(1.4);
+      } else if (e.key === '-') {
+        e.preventDefault();
+        zoomByStep(1 / 1.4);
+      } else if (e.key === '0' && isZoomed) {
+        resetZoomAnimated();
       } else if (e.key.toLowerCase() === 'i') {
         setShowInfo((s) => !s);
       } else if (e.key.toLowerCase() === 'f') {
@@ -197,12 +232,17 @@ export function MediaViewerModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [
     currentIndex,
+    items.length,
     item,
     hasPrev,
     hasNext,
     showInfo,
+    isZoomed,
+    onNavigate,
     animateCloseToHero,
     commitSlideNavigation,
+    resetZoomAnimated,
+    zoomByStep,
     onToggleFavorite,
   ]);
 
@@ -225,11 +265,12 @@ export function MediaViewerModal({
   const gestureBindings = bindGestures();
 
   return createPortal(
+    <MotionConfig reducedMotion="user">
     <div
       role="dialog"
       aria-modal="true"
       aria-label={item.fileName}
-      className="fixed inset-0 z-50 text-white flex flex-col overflow-hidden"
+      className="fixed inset-0 h-[100dvh] w-screen z-50 text-white flex flex-col overflow-hidden overscroll-none"
     >
       {/* Fading dark backdrop synced 1:1 with Hero open & drag-down dismiss */}
       <motion.div
@@ -242,8 +283,10 @@ export function MediaViewerModal({
         style={{
           opacity: isClosing ? 0 : bgOpacity,
           paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
         }}
-        className="pointer-events-none fixed top-0 inset-x-0 z-30 px-3 sm:px-5 lg:px-6 transition-opacity duration-150"
+        className="pointer-events-none fixed top-0 inset-x-0 z-30 sm:px-5 lg:px-6 transition-opacity duration-150"
       >
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
           <div className="flex items-center gap-3 min-w-0 justify-start">
@@ -340,14 +383,14 @@ export function MediaViewerModal({
             }
           }}
           onDoubleClick={(e) => {
-            applyDoubleTapZoom(e.clientX, e.clientY);
+            handleStageDoubleClick(e.clientX, e.clientY);
           }}
           className={cn(
             'relative flex items-center justify-center overflow-hidden touch-none select-none transition-all duration-200',
             showInfo
               ? 'h-[36dvh] shrink-0 md:h-auto md:flex-1 pt-14 md:pt-16 md:pb-24 md:px-14'
               : 'flex-1 md:pt-16 md:pb-24 md:px-16',
-            isZoomed && item.mediaType === 'image' ? 'cursor-grab active:cursor-grabbing' : '',
+            item.mediaType === 'image' && (isZoomed ? 'cursor-grab active:cursor-grabbing' : 'md:cursor-zoom-in'),
           )}
         >
           {hasPrev && !showInfo && !isZoomed && (
@@ -482,8 +525,10 @@ export function MediaViewerModal({
         style={{
           opacity: isClosing ? 0 : bgOpacity,
           paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+          paddingLeft: 'max(1rem, env(safe-area-inset-left))',
+          paddingRight: 'max(1rem, env(safe-area-inset-right))',
         }}
-        className="pointer-events-none fixed bottom-0 inset-x-0 z-30 flex flex-col items-center gap-2.5 md:gap-3 px-4 transition-opacity duration-150"
+        className="pointer-events-none fixed bottom-0 inset-x-0 z-30 flex flex-col items-center gap-2.5 md:gap-3 transition-opacity duration-150"
       >
         {!showInfo && !isZoomed && (
           <ViewerThumbnailScrubber
@@ -648,7 +693,8 @@ export function MediaViewerModal({
           )}
         </div>
       </motion.div>
-    </div>,
+    </div>
+    </MotionConfig>,
     document.body,
   );
 }

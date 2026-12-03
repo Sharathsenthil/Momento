@@ -64,6 +64,10 @@ export function useViewerGestures({
   const isNavigatingRef = useRef(false);
   const hasEnteredSessionRef = useRef(false);
   const lastTapRef = useRef<{ at: number; x: number; y: number }>({ at: 0, x: 0, y: 0 });
+  const lastTouchAtRef = useRef(0);
+  const wheelSwipeAccumRef = useRef(0);
+  const wheelSwipeResetTimerRef = useRef<number | null>(null);
+  const wheelSwipeCooldownUntilRef = useRef(0);
   const pinchMemoRef = useRef({
     startScale: 1,
     startPanX: 0,
@@ -71,22 +75,6 @@ export function useViewerGestures({
     focalX: 0,
     focalY: 0,
   });
-
-  // Track stage size for 3-panel stride & pan clamping
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setStageSize({ width: rect.width, height: rect.height });
-      }
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [stageRef, currentIndex, showInfo]);
 
   const clampPanToBounds = useCallback(
     (px: number, py: number, scale: number) => {
@@ -104,6 +92,43 @@ export function useViewerGestures({
     },
     [stageRef, stageSize.width, stageSize.height, item?.width, item?.height],
   );
+
+  // Track stage size, iOS visualViewport resizes & orientation changes
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ width: rect.width, height: rect.height });
+        const curScale = zoomScale.get();
+        if (curScale > 1.02) {
+          const { mediaW, mediaH } = getContainedMediaSize(
+            rect.width,
+            rect.height,
+            item?.width,
+            item?.height,
+          );
+          const maxX = Math.max(0, (mediaW * curScale - rect.width) / 2);
+          const maxY = Math.max(0, (mediaH * curScale - rect.height) / 2);
+          panX.set(clamp(panX.get(), -maxX, maxX));
+          panY.set(clamp(panY.get(), -maxY, maxY));
+        }
+      }
+    };
+    update();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    window.visualViewport?.addEventListener('resize', update);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+      window.visualViewport?.removeEventListener('resize', update);
+    };
+  }, [stageRef, currentIndex, showInfo, item?.width, item?.height, zoomScale, panX, panY]);
 
   // Hero shared-element open animation on first viewer mount (0 -> open)
   useLayoutEffect(() => {
@@ -229,6 +254,32 @@ export function useViewerGestures({
     [item, zoomScale, resetZoomAnimated, stageRef, stageSize.width, stageSize.height, clampPanToBounds, panX, panY],
   );
 
+  const zoomByStep = useCallback(
+    (factor: number) => {
+      if (!item || item.mediaType !== 'image') return;
+      const nextScale = clamp(Number((zoomScale.get() * factor).toFixed(3)), 1, 5);
+      if (nextScale <= 1.04) {
+        resetZoomAnimated();
+        return;
+      }
+      const clamped = clampPanToBounds(panX.get(), panY.get(), nextScale);
+      animate(zoomScale, nextScale, SPRING_ZOOM);
+      animate(panX, clamped.x, SPRING_ZOOM);
+      animate(panY, clamped.y, SPRING_ZOOM);
+      setIsZoomed(true);
+    },
+    [item, zoomScale, resetZoomAnimated, clampPanToBounds, panX, panY],
+  );
+
+  const handleStageDoubleClick = useCallback(
+    (clientX: number, clientY: number) => {
+      // Avoid double-toggling when mobile browsers fire a synthetic dblclick right after touch
+      if (Date.now() - lastTouchAtRef.current < 450) return;
+      applyDoubleTapZoom(clientX, clientY);
+    },
+    [applyDoubleTapZoom],
+  );
+
   const commitSlideNavigation = useCallback(
     (direction: 'prev' | 'next') => {
       if (currentIndex === null || isNavigatingRef.current) return;
@@ -251,15 +302,51 @@ export function useViewerGestures({
     [currentIndex, hasPrev, hasNext, stageSize.width, trackX, onNavigate],
   );
 
-  // Desktop mouse wheel focal zoom
+  // Desktop mouse wheel zoom, laptop trackpad pinch (ctrlKey), & horizontal trackpad swipe
   useEffect(() => {
     const el = stageRef.current;
-    if (!el || currentIndex === null || !item || item.mediaType !== 'image') return;
+    if (!el || currentIndex === null || !item) return;
 
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
       const prevScale = zoomScale.get();
-      const deltaFactor = e.deltaY < 0 ? 1.15 : 0.87;
+
+      // Horizontal two-finger trackpad scroll / swipe
+      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.35 && Math.abs(e.deltaX) > 3) {
+        if (prevScale > 1.04 && item.mediaType === 'image') {
+          const clamped = clampPanToBounds(panX.get() - e.deltaX, panY.get() - e.deltaY, prevScale);
+          panX.set(clamped.x);
+          panY.set(clamped.y);
+          return;
+        }
+        if (!showInfo && Date.now() >= wheelSwipeCooldownUntilRef.current) {
+          wheelSwipeAccumRef.current += e.deltaX;
+          if (wheelSwipeResetTimerRef.current) {
+            window.clearTimeout(wheelSwipeResetTimerRef.current);
+          }
+          wheelSwipeResetTimerRef.current = window.setTimeout(() => {
+            wheelSwipeAccumRef.current = 0;
+          }, 160);
+          if (Math.abs(wheelSwipeAccumRef.current) >= 48) {
+            const dir = wheelSwipeAccumRef.current > 0 ? 'next' : 'prev';
+            wheelSwipeAccumRef.current = 0;
+            wheelSwipeCooldownUntilRef.current = Date.now() + 380;
+            commitSlideNavigation(dir);
+          }
+        }
+        return;
+      }
+
+      if (item.mediaType !== 'image') return;
+
+      // Trackpad pinch (ctrlKey) or continuous fine wheel uses smooth exponential scale;
+      // notched mouse wheel uses crisp 1.15 / 0.87 zoom steps
+      const deltaFactor =
+        e.ctrlKey || Math.abs(e.deltaY) < 16
+          ? Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.008))
+          : e.deltaY < 0
+            ? 1.15
+            : 0.87;
       const nextScale = clamp(Number((prevScale * deltaFactor).toFixed(3)), 1, 5);
 
       if (nextScale <= 1.02) {
@@ -285,8 +372,23 @@ export function useViewerGestures({
     };
 
     el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => el.removeEventListener('wheel', handleWheel);
-  }, [stageRef, currentIndex, item, zoomScale, panX, panY, clampPanToBounds]);
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+      if (wheelSwipeResetTimerRef.current) {
+        window.clearTimeout(wheelSwipeResetTimerRef.current);
+      }
+    };
+  }, [
+    stageRef,
+    currentIndex,
+    item,
+    showInfo,
+    zoomScale,
+    panX,
+    panY,
+    clampPanToBounds,
+    commitSlideNavigation,
+  ]);
 
   // Prevent Safari proprietary gesturestart/gesturechange viewport zoom on viewer stage
   useEffect(() => {
@@ -356,6 +458,9 @@ export function useViewerGestures({
         }
       },
       onDragStart: ({ event }) => {
+        if ('touches' in event) {
+          lastTouchAtRef.current = Date.now();
+        }
         if (isPinchingRef.current || isClosing || isNavigatingRef.current) return;
         axisLockRef.current = null;
         if ('touches' in event && event.touches.length === 1 && !showInfo) {
@@ -502,6 +607,8 @@ export function useViewerGestures({
     sheetPullY,
     bindGestures,
     applyDoubleTapZoom,
+    handleStageDoubleClick,
+    zoomByStep,
     resetZoomAnimated,
     commitSlideNavigation,
     animateCloseToHero,
