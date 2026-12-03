@@ -291,7 +291,10 @@ export function MediaViewerModal({
           paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
           paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
         }}
-        className="pointer-events-none fixed top-0 inset-x-0 z-30 sm:px-5 lg:px-6 transition-opacity duration-150"
+        className={cn(
+          'pointer-events-none fixed top-0 left-0 right-0 z-30 sm:px-5 lg:px-6 transition-all duration-150',
+          showInfo && 'md:right-96 lg:right-[400px]',
+        )}
       >
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
           <div className="flex items-center gap-3 min-w-0 justify-start">
@@ -398,14 +401,16 @@ export function MediaViewerModal({
             item.mediaType === 'image' && (isZoomed ? 'cursor-grab active:cursor-grabbing' : 'md:cursor-zoom-in'),
           )}
         >
-          {hasPrev && !showInfo && !isZoomed && (
+          {hasPrev && !isZoomed && (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 commitSlideNavigation('prev');
               }}
-              className="hidden md:flex absolute left-4 lg:left-6 z-20 h-12 w-12 lg:h-14 lg:w-14 items-center justify-center rounded-full border border-white/15 bg-black/50 backdrop-blur-md text-white hover:bg-black/80 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all"
+              className={cn(
+                'hidden md:flex absolute left-4 lg:left-6 z-20 h-12 w-12 lg:h-14 lg:w-14 items-center justify-center rounded-full border border-white/15 bg-black/50 backdrop-blur-md text-white hover:bg-black/80 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all',
+              )}
               aria-label="Previous"
             >
               <ChevronLeft className="h-6 w-6 lg:h-7 lg:w-7" aria-hidden="true" />
@@ -477,7 +482,7 @@ export function MediaViewerModal({
             </motion.div>
           </motion.div>
 
-          {hasNext && !showInfo && !isZoomed && (
+          {hasNext && !isZoomed && (
             <button
               type="button"
               onClick={(e) => {
@@ -515,11 +520,11 @@ export function MediaViewerModal({
           </motion.div>
         )}
 
-        {/* Finger-Tracked / Animated iPhone-Style Details Sheet */}
+        {/* Finger-Tracked / Animated Details Sheet (bottom sheet on mobile, right sidebar on md+) */}
         <AnimatePresence>
           {showInfo && (
             <ViewerDetailsSheet
-              key={item.id}
+              key="details-sheet"
               item={item}
               sheetPullY={sheetPullY}
               onCloseSheet={() => setShowInfo(false)}
@@ -536,14 +541,19 @@ export function MediaViewerModal({
           paddingLeft: 'max(1rem, env(safe-area-inset-left))',
           paddingRight: 'max(1rem, env(safe-area-inset-right))',
         }}
-        className="pointer-events-none fixed bottom-0 inset-x-0 z-30 flex flex-col items-center gap-2.5 md:gap-3 transition-opacity duration-150"
+        className={cn(
+          'pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex flex-col items-center gap-2.5 md:gap-3 transition-all duration-150',
+          showInfo && 'md:right-96 lg:right-[400px]',
+        )}
       >
-        {!showInfo && !isZoomed && (
-          <ViewerThumbnailScrubber
-            items={items}
-            currentIndex={currentIndex}
-            onNavigate={onNavigate}
-          />
+        {!isZoomed && (
+          <div className={cn('w-full flex justify-center', showInfo && 'hidden md:flex')}>
+            <ViewerThumbnailScrubber
+              items={items}
+              currentIndex={currentIndex}
+              onNavigate={onNavigate}
+            />
+          </div>
         )}
 
         <div className="relative w-full max-w-md md:max-w-lg flex items-center justify-between gap-3">

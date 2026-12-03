@@ -17,6 +17,10 @@ function rubberBand(distance: number, factor = 0.28): number {
   return distance * factor;
 }
 
+function isDesktopViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth >= 768;
+}
+
 export function useViewerGestures({
   stageRef,
   item,
@@ -319,7 +323,7 @@ export function useViewerGestures({
           panY.set(clamped.y);
           return;
         }
-        if (!showInfo && Date.now() >= wheelSwipeCooldownUntilRef.current) {
+        if ((!showInfo || isDesktopViewport()) && Date.now() >= wheelSwipeCooldownUntilRef.current) {
           wheelSwipeAccumRef.current += e.deltaX;
           if (wheelSwipeResetTimerRef.current) {
             window.clearTimeout(wheelSwipeResetTimerRef.current);
@@ -406,7 +410,7 @@ export function useViewerGestures({
   const bindGestures = useGesture(
     {
       onPinchStart: ({ origin }) => {
-        if (!item || item.mediaType !== 'image' || showInfo) return;
+        if (!item || item.mediaType !== 'image' || (showInfo && !isDesktopViewport())) return;
         isPinchingRef.current = true;
         const rect = stageRef.current?.getBoundingClientRect();
         const cx = (rect?.left ?? 0) + (rect?.width ?? stageSize.width) / 2;
@@ -420,7 +424,7 @@ export function useViewerGestures({
         };
       },
       onPinch: ({ offset: [scale], origin }) => {
-        if (!item || item.mediaType !== 'image' || showInfo) return;
+        if (!item || item.mediaType !== 'image' || (showInfo && !isDesktopViewport())) return;
         const nextScale = clamp(scale, 0.85, 5);
         const memo = pinchMemoRef.current;
         const rect = stageRef.current?.getBoundingClientRect();
@@ -510,8 +514,8 @@ export function useViewerGestures({
           }
         }
 
-        // Horizontal 3-panel carousel swipe (at 1x zoom when details are closed)
-        if (axisLockRef.current === 'x' && !showInfo) {
+        // Horizontal 3-panel carousel swipe (at 1x zoom; allowed on desktop even when right-side details are open)
+        if (axisLockRef.current === 'x' && (!showInfo || isDesktopViewport())) {
           const damped =
             (mx > 0 && !hasPrev) || (mx < 0 && !hasNext) ? rubberBand(mx, 0.25) : mx;
           trackX.set(damped);
@@ -530,9 +534,10 @@ export function useViewerGestures({
           return;
         }
 
-        // Vertical axis: drag-down-to-dismiss OR drag-up-details
+        // Vertical axis: drag-down-to-dismiss OR mobile drag-up-details
         if (axisLockRef.current === 'y') {
           if (showInfo) {
+            if (isDesktopViewport()) return;
             if (my > 0) {
               sheetPullY.set(clamp(my, 0, 260));
             }
@@ -564,8 +569,8 @@ export function useViewerGestures({
                 animate(bgOpacity, 1, SPRING_SNAP);
               }
             }
-          } else {
-            // Dragging up: live interactive reveal of details sheet
+          } else if (!isDesktopViewport()) {
+            // Dragging up on small screens: live interactive reveal of details sheet
             sheetPullY.set(clamp(my, -220, 0));
             if (last) {
               if (my < -50 || (vy > 0.35 && my < -20)) {

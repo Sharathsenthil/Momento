@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { animate, motion, useMotionValue, type MotionValue } from 'motion/react';
-import { ExternalLink, FolderOpen, MapPin } from 'lucide-react';
+import { ExternalLink, FolderOpen, MapPin, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import type { MediaFileItem } from '@/types';
 
@@ -57,16 +57,18 @@ export function ViewerDetailsSheet({
   return (
     <motion.aside
       ref={detailsScrollRef}
-      initial={{ y: 40, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      exit={{ y: 40, opacity: 0 }}
+      initial={{ x: 24, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      exit={{ x: 24, opacity: 0 }}
       transition={{ type: 'spring', stiffness: 360, damping: 34 }}
       onTouchStart={(e) => {
+        if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
         if (e.touches.length === 1 && (detailsScrollRef.current?.scrollTop ?? 0) <= 2) {
           sheetDragRef.current = { active: true, startY: e.touches[0].clientY };
         }
       }}
       onTouchMove={(e) => {
+        if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
         if (sheetDragRef.current.active && e.touches.length === 1) {
           const dy = e.touches[0].clientY - sheetDragRef.current.startY;
           if (dy > 0 && (detailsScrollRef.current?.scrollTop ?? 0) <= 2) {
@@ -75,6 +77,7 @@ export function ViewerDetailsSheet({
         }
       }}
       onTouchEnd={(e) => {
+        if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
         if (sheetDragRef.current.active && e.changedTouches.length === 1) {
           const dy = e.changedTouches[0].clientY - sheetDragRef.current.startY;
           if (dy > 55 && (detailsScrollRef.current?.scrollTop ?? 0) <= 2) {
@@ -86,12 +89,27 @@ export function ViewerDetailsSheet({
         }
         sheetDragRef.current.active = false;
       }}
-      className="flex-1 md:flex-none md:w-96 lg:w-[400px] md:border-l border-white/10 bg-black md:bg-zinc-950/95 px-4 pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-20 md:pb-24 overflow-y-auto shrink-0"
+      className="flex-1 md:flex-none md:w-96 lg:w-[400px] md:border-l border-white/10 bg-black md:bg-zinc-950/95 px-4 pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-4 md:pb-8 overflow-y-auto thin-scrollbar shrink-0"
     >
       <motion.div style={{ y: activePullY, willChange: 'transform' }} className="space-y-3">
       {/* Mobile pull handle */}
       <div className="flex justify-center md:hidden pb-1">
         <div className="h-1 w-10 rounded-full bg-white/25" />
+      </div>
+
+      {/* Desktop details header */}
+      <div className="hidden md:flex items-center justify-between px-1 pb-0.5">
+        <span className="text-xs font-semibold uppercase tracking-wider text-white/60">
+          Photo Details
+        </span>
+        <button
+          type="button"
+          onClick={onCloseSheet}
+          aria-label="Close details"
+          className="rounded-full p-1 text-white/60 hover:bg-white/10 hover:text-white transition-colors"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
       </div>
 
       {/* Card 1: Date, Time & Full Filename */}
