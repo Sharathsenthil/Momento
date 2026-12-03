@@ -27,8 +27,8 @@ const SettingsPage = lazy(() =>
   import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
 const SpacesPage = lazy(() => import('@/pages/SpacesPage').then((m) => ({ default: m.SpacesPage })));
-const TimelinePage = lazy(() =>
-  import('@/pages/TimelinePage').then((m) => ({ default: m.TimelinePage })),
+const MemoriesPage = lazy(() =>
+  import('@/pages/MemoriesPage').then((m) => ({ default: m.MemoriesPage })),
 );
 
 function RouteFallback() {
@@ -127,7 +127,8 @@ export default function App() {
               }
             >
               <Route index element={<GalleryPage view="all" title="All Photos" />} />
-              <Route path="timeline" element={<TimelinePage />} />
+              <Route path="memories" element={<MemoriesPage />} />
+              <Route path="timeline" element={<Navigate to="/memories" replace />} />
               <Route
                 path="recent"
                 element={<GalleryPage view="recently-added" title="Recently Added" />}

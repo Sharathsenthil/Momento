@@ -179,25 +179,28 @@ describe('Phases 4–6 — Timeline, Search, Albums, Favorites, Locations & Sync
     const bAlbum = await agentB.get(`/api/albums/${albumId}`);
     expect(bAlbum.status).toBe(404);
 
-    // Timeline insights (year train, month comparison & On This Day)
-    const insightsRes = await agentA.get('/api/media/timeline-insights?month=6&day=15');
-    expect(insightsRes.status).toBe(200);
-    expect(insightsRes.body.summary.totalItems).toBe(2);
-    expect(insightsRes.body.summary.yearsCount).toBe(2);
-    expect(insightsRes.body.years[0].year).toBe(2025);
-    expect(insightsRes.body.years[0].topCities[0].name).toBe('Bangalore');
-    expect(insightsRes.body.years[0].topCameras[0].name).toBe('iPhone 17');
-    expect(insightsRes.body.monthComparison.month).toBe(6);
-    expect(insightsRes.body.monthComparison.entries).toHaveLength(2);
-    expect(insightsRes.body.monthComparison.entries[0].count).toBe(0);
-    expect(insightsRes.body.monthComparison.entries[1].count).toBe(1);
-    expect(insightsRes.body.monthComparison.entries[1].deltaFromPrevYear).toBe(1);
-    expect(insightsRes.body.onThisDay.groups).toHaveLength(1);
-    expect(insightsRes.body.onThisDay.groups[0].year).toBe(2025);
+    // Memories (On This Day + auto-generated year / month cards)
+    const memoriesRes = await agentA.get('/api/media/memories?month=6&day=15');
+    expect(memoriesRes.status).toBe(200);
+    expect(memoriesRes.body.summary.totalPhotos).toBe(1);
+    expect(memoriesRes.body.onThisDay.isExactDay).toBe(true);
+    expect(memoriesRes.body.onThisDay.groups).toHaveLength(1);
+    expect(memoriesRes.body.onThisDay.groups[0].year).toBe(2025);
+    expect(memoriesRes.body.onThisDay.groups[0].items[0].fileName).toBe('IMG_BLR.jpg');
+    expect(memoriesRes.body.memories.some((m: { kind: string; year: number }) => m.kind === 'year' && m.year === 2025)).toBe(true);
 
-    const bInsights = await agentB.get('/api/media/timeline-insights?month=6&day=15');
-    expect(bInsights.status).toBe(200);
-    expect(bInsights.body.summary.totalItems).toBe(0);
+    const storyRes = await agentA.get('/api/media/memories/items?year=2025');
+    expect(storyRes.status).toBe(200);
+    expect(storyRes.body.items).toHaveLength(1);
+    expect((await agentA.get('/api/media/memories/items?year=abc')).status).toBe(400);
+
+    const bMemories = await agentB.get('/api/media/memories?month=6&day=15');
+    expect(bMemories.status).toBe(200);
+    expect(bMemories.body.summary.totalPhotos).toBe(0);
+    expect(bMemories.body.onThisDay.groups).toHaveLength(0);
+    expect(bMemories.body.memories).toHaveLength(0);
+    const bStory = await agentB.get('/api/media/memories/items?year=2025');
+    expect(bStory.body.items).toHaveLength(0);
 
     // Sync status endpoint works
     const syncStatus = await agentA.get('/api/sync/status');

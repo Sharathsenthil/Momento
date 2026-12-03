@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Calendar,
   Check,
   ChevronDown,
   ChevronsUpDown,
@@ -22,6 +21,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Users,
   X,
@@ -49,7 +49,7 @@ const NAV_SECTIONS = [
     title: 'Library',
     items: [
       { to: '/', label: 'Photos', icon: Images, end: true },
-      { to: '/timeline', label: 'Timeline', icon: Calendar },
+      { to: '/memories', label: 'Memories', icon: Sparkles },
       { to: '/recent', label: 'Recently Added', icon: Clock },
       { to: '/favorites', label: 'Favorites', icon: Heart },
       { to: '/videos', label: 'Videos', icon: Film },
@@ -100,7 +100,7 @@ export function AppShell() {
   // Warm lazy route chunks on idle so tab switching is instant with no loading flash
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void import('@/pages/TimelinePage');
+      void import('@/pages/MemoriesPage');
       void import('@/pages/AlbumsPage');
       void import('@/pages/FoldersPage');
       void import('@/pages/LocationsPage');
@@ -140,8 +140,7 @@ export function AppShell() {
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
       queryClient.invalidateQueries({ queryKey: ['media-facets'] });
-      queryClient.invalidateQueries({ queryKey: ['timeline-insights'] });
-      queryClient.invalidateQueries({ queryKey: ['timeline-period'] });
+      queryClient.invalidateQueries({ queryKey: ['memories'] });
     }
   }, [isSyncing, queryClient]);
 

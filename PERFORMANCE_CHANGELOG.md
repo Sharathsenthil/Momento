@@ -149,4 +149,27 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 
 ---
 
+## Change set 5 — Timeline page replaced by "Memories"
+
+**Why:** The Timeline / "Memory Journey" page was a statistics dashboard (train metaphor, per-year camera/city counts, month-vs-month comparisons), and its endpoint `GET /api/media/timeline-insights` ran about 25 queries per visit, including `$expr` month/day filters that cannot use an index (full scans) and 20 per-year fetches.
+
+### Server (`routes/media.ts`)
+- **Removed** `/timeline-insights`. **Added** `GET /api/media/memories`: two small aggregations (images only; reading just date, city and id) cached 5 min per user/space, plus one document query for "On this day" that uses date ranges per year (index-friendly) instead of `$expr`. It returns ids and labels for the cards, with documents only for On This Day.
+- **Added** `GET /api/media/memories/items` (loaded only when a story is opened): month/place stories return up to 48 photos; year stories sample up to 4 per month so the story covers the whole year.
+- "Trips" are real GPS cities other than the most-photographed (home) city. Nothing is inferred when GPS is missing, and the Trips section is then hidden.
+- Tests updated (`galleryAndSync.test.ts`): On This Day, year card, story items, validation (400), and isolation between users. 15/15 passing.
+
+### Client
+- New `/memories` route (the old `/timeline` redirects to it) and nav entry "Memories". `TimelinePage.tsx` deleted.
+- New components in `client/src/components/memories/`: `MemoriesHeader`, `MemoryFilters`, `OnThisDaySection`, `OnThisDayHero`, `MemoryCard`, `YearsSection`, `TripsSection`, `MonthsSection`, `StoryPlayer`, `MemoryLoadingSkeleton`, `MemoriesEmptyState` (plus a shared `MemoryGridSection`).
+- Terracotta accent token (`--terracotta`, light and dark) in `index.css` / `tailwind.config.ts`; system/Inter typography, no new fonts or dependencies.
+- Performance: covers use the existing 480 px thumbnails only; reserved aspect ratios; only the On This Day hero image is eager/high priority; collections paginate in the UI (8/6/8 cards, "Show more"); story player mounts only the current slide (thumbnail, then one 1600 px preview) and preloads nothing.
+- `ThumbImage` (skeleton, fade-in, retry) extracted to `components/media/ThumbImage.tsx` and shared with the gallery.
+- Accessibility/mobile: 44 px tap targets, safe-area insets in the story player, keyboard controls (Esc, arrows, Space), `aria-pressed` filters, reduced motion respected (no autoplay, animations suppressed).
+- Existing `MediaViewerModal` is reused for opening photos.
+
+**Verification:** server tests 15/15, server and client `tsc --noEmit` clean, `vite build` OK (Memories chunk 19 kB). **Not done:** I have not viewed the page in a browser (mobile/desktop, light/dark) or with real data, so visual polish and the layouts at 390 px and 1280 px still need your eyes.
+
+---
+
 <!-- Add new change sets below this line -->
