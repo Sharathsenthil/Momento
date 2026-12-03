@@ -11,7 +11,7 @@ import { AppError } from '../middleware/security.js';
 import { GoogleAccount } from '../models/GoogleAccount.js';
 import { MediaFile } from '../models/MediaFile.js';
 import { getDriveClientForAccount, withRetry } from '../services/driveClient.js';
-import { runWithMediaSlot, sharp } from '../services/mediaConcurrency.js';
+import { convertImageToWebpFile, runWithMediaSlot } from '../services/mediaConcurrency.js';
 import { canUserAccessMedia } from '../services/spaceAccess.js';
 
 const router = Router();
@@ -23,19 +23,7 @@ async function atomicConvertToWebp(
   maxSize: number,
   quality: number,
 ): Promise<void> {
-  await fsp.mkdir(path.dirname(targetPath), { recursive: true });
-  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp.webp`;
-  try {
-    await sharp(source, { failOn: 'none', limitInputPixels: 100_000_000 })
-      .rotate()
-      .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality })
-      .toFile(tempPath);
-    await fsp.rename(tempPath, targetPath);
-  } catch (err) {
-    await fsp.rm(tempPath, { force: true }).catch(() => undefined);
-    throw err;
-  }
+  await convertImageToWebpFile({ source, targetPath, maxSize, quality });
 }
 
 async function streamDriveFileToTemp(
@@ -83,18 +71,28 @@ async function fetchSizedDriveThumbnail(params: {
   size: number;
 }): Promise<{ buffer: Buffer; contentType: string } | null> {
   const { media, drive, oauth2Client, size } = params;
-  const tokenRes = await oauth2Client.getAccessToken();
+  const tokenRes = await oauth2Client.getAccessToken().catch(() => ({ token: undefined }));
   const authHeaders: Record<string, string> = tokenRes.token
     ? { Authorization: `Bearer ${tokenRes.token}` }
     : {};
 
+  const fetchWithOptionalAuth = async (url: string): Promise<Response | null> => {
+    const authed = await fetch(url, { headers: authHeaders }).catch(() => null);
+    if (authed && authed.ok) return authed;
+    if (tokenRes.token) {
+      const unauthed = await fetch(url).catch(() => null);
+      if (unauthed && unauthed.ok) return unauthed;
+    }
+    return null;
+  };
+
   const tryFetch = async (baseLink: string): Promise<Response | null> => {
     const sizedUrl = buildSizedDriveThumbUrl(baseLink, size);
-    const res = await fetch(sizedUrl, { headers: authHeaders }).catch(() => null);
-    if (res && res.ok) return res;
-    if (sizedUrl !== baseLink) {
-      const origRes = await fetch(baseLink, { headers: authHeaders }).catch(() => null);
-      if (origRes && origRes.ok) return origRes;
+    const sizedRes = await fetchWithOptionalAuth(sizedUrl);
+    if (sizedRes) return sizedRes;
+    // Only fall back to default small size when fetching a grid thumbnail, not HD view
+    if (size <= 480 && sizedUrl !== baseLink) {
+      return fetchWithOptionalAuth(baseLink);
     }
     return null;
   };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, type MotionValue } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -26,6 +26,7 @@ export function ViewerCarouselSlide({
   panY?: MotionValue<number>;
 }) {
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   const thumbUrl = `/api/media/${item.id}/thumbnail`;
   const contentUrl =
@@ -33,6 +34,11 @@ export function ViewerCarouselSlide({
       ? `/api/media/${item.id}/content?mode=view`
       : `/api/media/${item.id}/content`;
   const isHighResLoaded = loadedUrl === contentUrl;
+  const isHighResFailed = failedUrl === contentUrl;
+
+  useEffect(() => {
+    setFailedUrl(null);
+  }, [contentUrl]);
 
   if (item.mediaType === 'video') {
     return (
@@ -86,7 +92,7 @@ export function ViewerCarouselSlide({
         />
 
         {/* High-res view / original image fades seamlessly over top (deferred on neighbors until current loads) */}
-        {!deferHighRes && (
+        {!deferHighRes && !isHighResFailed && (
           <img
             key={contentUrl}
             src={contentUrl}
@@ -96,6 +102,10 @@ export function ViewerCarouselSlide({
             fetchPriority={isCurrent ? 'high' : 'low'}
             onLoad={() => {
               setLoadedUrl(contentUrl);
+              if (isCurrent) onHighResLoaded?.();
+            }}
+            onError={() => {
+              setFailedUrl(contentUrl);
               if (isCurrent) onHighResLoaded?.();
             }}
             className={cn(
@@ -110,7 +120,7 @@ export function ViewerCarouselSlide({
         )}
       </motion.div>
 
-      {isCurrent && !isHighResLoaded && (
+      {isCurrent && !isHighResLoaded && !isHighResFailed && (
         <div className="pointer-events-none absolute bottom-24 right-4 flex items-center gap-1.5 rounded-full bg-black/65 backdrop-blur-md px-2.5 py-1 text-[11px] text-white/90">
           <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
           <span>Loading HD...</span>

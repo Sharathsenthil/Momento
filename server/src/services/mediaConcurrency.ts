@@ -1,3 +1,6 @@
+import fsp from 'fs/promises';
+import path from 'path';
+import heicDecode from 'heic-decode';
 import sharp from 'sharp';
 
 // Disable libvips operation cache and limit internal thread pool to prevent native RSS bloat on 512 MB hosts
@@ -9,7 +12,7 @@ let activeSlots = 0;
 const waitQueue: Array<() => void> = [];
 
 /**
- * Limits concurrent heavy image/video processing (Sharp / FFmpeg) across both
+ * Limits concurrent heavy image/video processing (Sharp / FFmpeg / HEIC) across both
  * background sync and HTTP media proxy routes so memory stays bounded.
  */
 export async function runWithMediaSlot<T>(task: () => Promise<T>): Promise<T> {
@@ -25,6 +28,78 @@ export async function runWithMediaSlot<T>(task: () => Promise<T>): Promise<T> {
     activeSlots -= 1;
     const next = waitQueue.shift();
     if (next) next();
+  }
+}
+
+function looksLikeHeifOrHeic(buf: Buffer): boolean {
+  if (buf.length < 12) return false;
+  if (buf.subarray(4, 8).toString('ascii') !== 'ftyp') return false;
+  const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+  return (
+    brand === 'heic' ||
+    brand === 'heix' ||
+    brand === 'hevc' ||
+    brand === 'hevx' ||
+    brand === 'mif1' ||
+    brand === 'msf1' ||
+    brand === 'heif'
+  );
+}
+
+/**
+ * Converts an image file or buffer to a resized WebP written atomically to targetPath.
+ * Falls back to heic-decode when prebuilt Sharp lacks HEVC/HEIC codec support.
+ */
+export async function convertImageToWebpFile(params: {
+  source: string | Buffer;
+  targetPath: string;
+  maxSize: number;
+  quality: number;
+}): Promise<{ width?: number; height?: number }> {
+  const { source, targetPath, maxSize, quality } = params;
+  await fsp.mkdir(path.dirname(targetPath), { recursive: true });
+  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp.webp`;
+
+  try {
+    try {
+      const pipeline = sharp(source, {
+        failOn: 'none',
+        limitInputPixels: 100_000_000,
+      }).rotate();
+      const meta = await pipeline.metadata();
+      await pipeline
+        .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality })
+        .toFile(tempPath);
+      await fsp.rename(tempPath, targetPath);
+      return { width: meta.width, height: meta.height };
+    } catch (sharpErr) {
+      const buf = typeof source === 'string' ? await fsp.readFile(source) : source;
+      if (!looksLikeHeifOrHeic(buf)) {
+        throw sharpErr;
+      }
+      const decoded = await heicDecode({ buffer: buf });
+      if (!decoded || !decoded.width || !decoded.height || !decoded.data?.length) {
+        throw sharpErr;
+      }
+      const rawBuf = Buffer.from(
+        decoded.data.buffer,
+        decoded.data.byteOffset,
+        decoded.data.byteLength,
+      );
+      await sharp(rawBuf, {
+        raw: { width: decoded.width, height: decoded.height, channels: 4 },
+        limitInputPixels: 100_000_000,
+      })
+        .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality })
+        .toFile(tempPath);
+      await fsp.rename(tempPath, targetPath);
+      return { width: decoded.width, height: decoded.height };
+    }
+  } catch (err) {
+    await fsp.rm(tempPath, { force: true }).catch(() => undefined);
+    throw err;
   }
 }
 

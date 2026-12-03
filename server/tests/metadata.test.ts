@@ -14,6 +14,7 @@ import {
   extractImageMetadataAndThumb,
   shutdownExifTool,
 } from '../src/services/metadataExtractor.js';
+import { convertImageToWebpFile } from '../src/services/mediaConcurrency.js';
 
 let mongod: MongoMemoryServer;
 let tmpDir: string;
@@ -171,5 +172,38 @@ describe('Phase 3 — Media Discovery, EXIF Priority, Thumbnails & Deduplication
     const docs = await MediaFile.find({ userId });
     expect(docs).toHaveLength(1);
     expect(docs[0].folderIds.map(String)).toEqual([String(folder1), String(folder2)]);
+  });
+
+  it('converts standard images to WebP and rejects malformed HEIC cleanly through heic-decode fallback', async () => {
+    const jpgPath = path.join(tmpDir, 'conv-src.jpg');
+    const outWebp = path.join(tmpDir, 'conv-out.webp');
+
+    await sharp({
+      create: { width: 320, height: 240, channels: 3, background: { r: 100, g: 150, b: 200 } },
+    })
+      .jpeg()
+      .toFile(jpgPath);
+
+    const meta = await convertImageToWebpFile({
+      source: jpgPath,
+      targetPath: outWebp,
+      maxSize: 160,
+      quality: 80,
+    });
+    expect(meta.width).toBe(320);
+    expect(meta.height).toBe(240);
+    const outStats = await fs.stat(outWebp);
+    expect(outStats.size).toBeGreaterThan(0);
+
+    // Fake ftyp/heic header triggers the heic-decode fallback path rather than failing only inside Sharp
+    const fakeHeic = Buffer.from('00000018667479706865696300000000686569636d696631', 'hex');
+    await expect(
+      convertImageToWebpFile({
+        source: fakeHeic,
+        targetPath: path.join(tmpDir, 'fake-heic.webp'),
+        maxSize: 480,
+        quality: 80,
+      }),
+    ).rejects.toThrow();
   });
 });

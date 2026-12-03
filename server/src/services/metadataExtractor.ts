@@ -6,7 +6,7 @@ import ffprobeInstaller from '@ffprobe-installer/ffprobe';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import type { CaptureDateSource } from '../models/MediaFile.js';
 import { reverseGeocode } from './geocoder.js';
-import { runWithMediaSlot, sharp } from './mediaConcurrency.js';
+import { convertImageToWebpFile, runWithMediaSlot, sharp } from './mediaConcurrency.js';
 
 ffmpeg.setFfprobePath(ffprobeInstaller.path);
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
@@ -197,34 +197,30 @@ export async function extractImageMetadataAndThumb(params: {
   let height = typeof tags.ExifImageHeight === 'number' ? tags.ExifImageHeight : tags.ImageHeight;
   const orientation = typeof tags.Orientation === 'number' ? tags.Orientation : undefined;
 
-  // Generate 480px WebP thumbnail under bounded media concurrency
+  // Generate 480px WebP thumbnail under bounded media concurrency (with HEIC + RAW preview fallbacks)
   let thumbnailGenerated = false;
   await runWithMediaSlot(async () => {
     try {
-      await fs.mkdir(path.dirname(params.thumbnailOutputPath), { recursive: true });
-      const imagePipeline = sharp(params.sourcePath, {
-        failOn: 'none',
-        limitInputPixels: 100_000_000,
-      }).rotate();
-      const meta = await imagePipeline.metadata();
-      if (!width && meta.width) width = meta.width;
-      if (!height && meta.height) height = meta.height;
-
-      await imagePipeline
-        .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 80 })
-        .toFile(params.thumbnailOutputPath);
+      const convertedMeta = await convertImageToWebpFile({
+        source: params.sourcePath,
+        targetPath: params.thumbnailOutputPath,
+        maxSize: 480,
+        quality: 80,
+      });
+      if (!width && convertedMeta.width) width = convertedMeta.width;
+      if (!height && convertedMeta.height) height = convertedMeta.height;
       thumbnailGenerated = true;
     } catch {
       // Fallback for RAW formats: attempt embedded JPEG preview extraction via ExifTool
       const previewTmp = `${params.thumbnailOutputPath}.preview.jpg`;
       try {
         await exiftool.extractPreview(params.sourcePath, previewTmp);
-        await sharp(previewTmp, { failOn: 'none', limitInputPixels: 100_000_000 })
-          .rotate()
-          .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 80 })
-          .toFile(params.thumbnailOutputPath);
+        await convertImageToWebpFile({
+          source: previewTmp,
+          targetPath: params.thumbnailOutputPath,
+          maxSize: 480,
+          quality: 80,
+        });
         thumbnailGenerated = true;
       } catch {
         thumbnailGenerated = false;
