@@ -37,6 +37,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { useAppLock } from '@/context/LockContext';
 import { useSpace } from '@/context/SpaceContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/hooks/useAuth';
@@ -85,6 +86,7 @@ const MOBILE_TABS = [
 
 export function AppShell() {
   const { user, stats, logoutMutation } = useAuth();
+  const { isLockEnabled, lockNow } = useAppLock();
   const { spaces, activeSpace, activeSpaceId, setActiveSpaceId, pendingInvites } = useSpace();
   const { resolvedTheme, setTheme } = useTheme();
   const navigate = useNavigate();
@@ -426,6 +428,19 @@ export function AppShell() {
                 </Link>
               )}
 
+              {isLockEnabled && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-full"
+                  onClick={lockNow}
+                  title="Lock Momento now"
+                  aria-label="Lock Momento now"
+                >
+                  <Lock className="h-4 w-4" />
+                </Button>
+              )}
+
               <Button
                 variant="ghost"
                 size="icon"
@@ -470,6 +485,12 @@ export function AppShell() {
                     <Settings className="h-4 w-4" />
                     Profile & Settings
                   </DropdownMenuItem>
+                  {isLockEnabled && (
+                    <DropdownMenuItem onClick={lockNow}>
+                      <Lock className="h-4 w-4" />
+                      Lock Momento
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"

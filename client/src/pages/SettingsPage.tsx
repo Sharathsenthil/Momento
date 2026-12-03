@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -12,6 +12,7 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
+import { AppLockSettingsCard } from '@/components/security/AppLockSettingsCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -33,7 +34,9 @@ export function SettingsPage() {
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const pinResetSuccess = searchParams.get('pinReset') === '1';
 
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
@@ -229,6 +232,8 @@ export function SettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      <AppLockSettingsCard resetSuccessNotice={pinResetSuccess} />
 
       <Card>
         <button

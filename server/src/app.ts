@@ -16,6 +16,7 @@ import favoritesRoutes from './routes/favorites.js';
 import albumsRoutes from './routes/albums.js';
 import syncRoutes from './routes/sync.js';
 import spacesRoutes from './routes/spaces.js';
+import securityRoutes from './routes/security.js';
 
 export function createApp() {
   const app = express();
@@ -82,6 +83,7 @@ export function createApp() {
   app.use('/api/albums', albumsRoutes);
   app.use('/api/sync', syncRoutes);
   app.use('/api/spaces', spacesRoutes);
+  app.use('/api/security', securityRoutes);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'API endpoint not found' } });

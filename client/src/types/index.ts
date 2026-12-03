@@ -15,6 +15,13 @@ export interface UserProfile {
     autoSyncEnabled: boolean;
     syncIntervalMinutes: number;
   };
+  appLock?: {
+    enabled: boolean;
+    pinLength: 4 | 6;
+    autoLockSeconds: number;
+    hasRecoveryCode: boolean;
+    lockedUntil: string | null;
+  };
   createdAt: string;
   updatedAt: string;
 }

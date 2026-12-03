@@ -2,6 +2,8 @@ import React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
+import { LockScreen } from '@/components/security/LockScreen';
+import { LockProvider, useAppLock } from '@/context/LockContext';
 import { SpaceProvider } from '@/context/SpaceContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { useAuth } from '@/hooks/useAuth';
@@ -17,6 +19,7 @@ import { SpacesPage } from '@/pages/SpacesPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading, isError, refetchProfile } = useAuth();
+  const { isLocked } = useAppLock();
 
   if (isLoading) {
     return (
@@ -48,6 +51,10 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" replace />;
   }
 
+  if (isLocked) {
+    return <LockScreen />;
+  }
+
   return <>{children}</>;
 }
 
@@ -61,7 +68,8 @@ export default function App() {
   return (
     <ThemeProvider>
       <SpaceProvider>
-        <Routes>
+        <LockProvider>
+          <Routes>
         <Route
           path="/login"
           element={
@@ -100,6 +108,7 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+        </LockProvider>
       </SpaceProvider>
     </ThemeProvider>
   );

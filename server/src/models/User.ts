@@ -18,6 +18,15 @@ export interface IUser extends Document {
     autoSyncEnabled: boolean;
     syncIntervalMinutes: number;
   };
+  appLock: {
+    enabled: boolean;
+    pinHash?: string;
+    pinLength: 4 | 6;
+    autoLockSeconds: number;
+    recoveryCodeHash?: string;
+    failedAttempts: number;
+    lockedUntil?: Date;
+  };
   refreshTokenHashes: string[];
   resetPasswordTokenHash?: string;
   resetPasswordExpiresAt?: Date;
@@ -36,6 +45,13 @@ export interface IUser extends Document {
     syncSettings: {
       autoSyncEnabled: boolean;
       syncIntervalMinutes: number;
+    };
+    appLock: {
+      enabled: boolean;
+      pinLength: 4 | 6;
+      autoLockSeconds: number;
+      hasRecoveryCode: boolean;
+      lockedUntil: Date | null;
     };
     createdAt: Date;
     updatedAt: Date;
@@ -69,6 +85,15 @@ const userSchema = new Schema<IUser>(
       autoSyncEnabled: { type: Boolean, default: true },
       syncIntervalMinutes: { type: Number, default: 60, min: 5, max: 1440 },
     },
+    appLock: {
+      enabled: { type: Boolean, default: false },
+      pinHash: { type: String },
+      pinLength: { type: Number, enum: [4, 6], default: 4 },
+      autoLockSeconds: { type: Number, default: 60 },
+      recoveryCodeHash: { type: String },
+      failedAttempts: { type: Number, default: 0 },
+      lockedUntil: { type: Date },
+    },
     refreshTokenHashes: { type: [String], default: [] },
     resetPasswordTokenHash: { type: String },
     resetPasswordExpiresAt: { type: Date },
@@ -85,6 +110,13 @@ userSchema.methods.toSafeProfile = function toSafeProfile() {
     authProviders: this.authProviders,
     preferences: this.preferences,
     syncSettings: this.syncSettings,
+    appLock: {
+      enabled: this.appLock?.enabled ?? false,
+      pinLength: (this.appLock?.pinLength === 6 ? 6 : 4) as 4 | 6,
+      autoLockSeconds: this.appLock?.autoLockSeconds ?? 60,
+      hasRecoveryCode: Boolean(this.appLock?.recoveryCodeHash),
+      lockedUntil: this.appLock?.lockedUntil ?? null,
+    },
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

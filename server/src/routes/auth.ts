@@ -6,12 +6,14 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import {
+  ACCESS_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
   clearAuthCookies,
   requireAuth,
   setAuthCookies,
   signAccessToken,
   signRefreshToken,
+  verifyAccessToken,
   verifyRefreshToken,
 } from '../middleware/auth.js';
 import { AppError, authRateLimiter } from '../middleware/security.js';
@@ -231,16 +233,52 @@ router.post('/reset-password', authRateLimiter, async (req, res, next) => {
   }
 });
 
-router.get('/google', (req, res) => {
+router.get('/google', async (req, res) => {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
     res.redirect(`${env.CLIENT_URL}/login?error=google_not_configured`);
     return;
   }
 
+  const purpose = req.query.purpose === 'reset_pin' ? 'reset_pin' : 'login';
+  let resetUserId: string | undefined;
+  let loginHint: string | undefined;
+
+  if (purpose === 'reset_pin') {
+    const accessToken = req.cookies?.[ACCESS_COOKIE_NAME] as string | undefined;
+    const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    try {
+      if (accessToken) {
+        const decodedAccess = verifyAccessToken(accessToken);
+        resetUserId = decodedAccess.sub;
+        loginHint = decodedAccess.email;
+      }
+    } catch {
+      // Fallback to refresh cookie below
+    }
+    if (!resetUserId && refreshToken) {
+      try {
+        const decodedRefresh = verifyRefreshToken(refreshToken);
+        const targetUser = await User.findById(decodedRefresh.sub).select('email').lean();
+        if (targetUser) {
+          resetUserId = decodedRefresh.sub;
+          loginHint = targetUser.email;
+        }
+      } catch {
+        // Invalid refresh token
+      }
+    }
+    if (!resetUserId) {
+      res.redirect(`${env.CLIENT_URL}/login?error=session_expired`);
+      return;
+    }
+  }
+
   const nonce = generateRandomToken(16);
-  const stateToken = jwt.sign({ nonce, purpose: 'login' }, env.JWT_ACCESS_SECRET, {
-    expiresIn: '10m',
-  });
+  const stateToken = jwt.sign(
+    { nonce, purpose, ...(resetUserId ? { userId: resetUserId } : {}) },
+    env.JWT_ACCESS_SECRET,
+    { expiresIn: '10m' },
+  );
 
   res.cookie('drivelens_oauth_state', nonce, {
     httpOnly: true,
@@ -260,7 +298,8 @@ router.get('/google', (req, res) => {
     access_type: 'online',
     scope: ['openid', 'email', 'profile'],
     state: stateToken,
-    prompt: 'select_account',
+    prompt: purpose === 'reset_pin' ? 'login' : 'select_account',
+    ...(loginHint ? { login_hint: loginHint } : {}),
   });
 
   res.redirect(url);
@@ -278,8 +317,12 @@ router.get('/google/callback', async (req, res) => {
   }
 
   try {
-    const decoded = jwt.verify(state, env.JWT_ACCESS_SECRET) as { nonce: string; purpose: string };
-    if (decoded.purpose !== 'login' || decoded.nonce !== cookieNonce) {
+    const decoded = jwt.verify(state, env.JWT_ACCESS_SECRET) as {
+      nonce: string;
+      purpose: string;
+      userId?: string;
+    };
+    if ((decoded.purpose !== 'login' && decoded.purpose !== 'reset_pin') || decoded.nonce !== cookieNonce) {
       res.redirect(`${env.CLIENT_URL}/login?error=oauth_state_mismatch`);
       return;
     }
@@ -302,6 +345,42 @@ router.get('/google/callback', async (req, res) => {
     }
 
     const normalizedEmail = profile.email.toLowerCase();
+
+    if (decoded.purpose === 'reset_pin') {
+      const targetUser = decoded.userId ? await User.findById(decoded.userId) : null;
+      const identityMatches = Boolean(
+        targetUser &&
+          ((targetUser.googleSubjectId && targetUser.googleSubjectId === profile.id) ||
+            targetUser.email === normalizedEmail),
+      );
+      if (!targetUser || !identityMatches) {
+        res.redirect(`${env.CLIENT_URL}/?pinResetError=account_mismatch`);
+        return;
+      }
+
+      targetUser.appLock = {
+        enabled: false,
+        pinLength: targetUser.appLock?.pinLength === 6 ? 6 : 4,
+        autoLockSeconds: targetUser.appLock?.autoLockSeconds ?? 60,
+        failedAttempts: 0,
+      };
+      if (!targetUser.authProviders.includes('google')) {
+        targetUser.authProviders.push('google');
+      }
+      if (!targetUser.googleSubjectId) {
+        targetUser.googleSubjectId = profile.id;
+      }
+      await targetUser.save();
+      await recordAuditLog({
+        userId: String(targetUser._id),
+        action: 'APP_LOCK_RECOVERED_BY_GOOGLE',
+        req,
+      });
+      await issueSession(targetUser, res);
+      res.redirect(`${env.CLIENT_URL}/settings?pinReset=1`);
+      return;
+    }
+
     let user = await User.findOne({
       $or: [{ googleSubjectId: profile.id }, { email: normalizedEmail }],
     });
