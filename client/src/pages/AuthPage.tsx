@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Camera, Loader2, Lock, Mail, User } from 'lucide-react';
+import { Loader2, Lock, Mail, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -78,13 +78,13 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
     <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
       <Card className="w-full max-w-md border-border/80 shadow-lg">
         <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-            <Camera className="h-6 w-6" />
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#2a2438] text-white text-lg font-bold tracking-tight shadow-sm">
+            M.
           </div>
-          <CardTitle className="text-2xl font-semibold tracking-tight">DriveLens</CardTitle>
+          <CardTitle className="text-2xl font-semibold tracking-tight">Momento</CardTitle>
           <CardDescription>
-            {mode === 'login' && 'Sign in to your private Google Drive photo gallery'}
-            {mode === 'register' && 'Create an independent DriveLens profile'}
+            {mode === 'login' && 'Every moment, one place. Sign in to your private memories library'}
+            {mode === 'register' && 'Create an independent Momento profile'}
             {mode === 'forgot' && 'Request a password reset link'}
             {mode === 'reset' && 'Set a new password for your account'}
           </CardDescription>

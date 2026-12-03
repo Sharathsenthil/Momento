@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: drivelens
+    name: momento
     runtime: node
     buildCommand: npm install --include=dev && npm --prefix client install --include=dev && npm --prefix server install --include=dev && npm run build
     startCommand: npm --prefix server start

@@ -28,7 +28,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background p-6 text-center">
         <p className="text-sm text-muted-foreground">
-          Unable to reach the DriveLens backend server. Make sure the server is running on port
+          Unable to reach the Momento backend server. Make sure the server is running on port
           5000.
         </p>
         <button

@@ -1,6 +1,6 @@
-# DriveLens — Private Google Drive Photo Management Platform
+# Momento — Every moment, one place.
 
-DriveLens is a private, multi-user, multi-account Google Drive photo and video gallery platform. Users connect one or more Google accounts via OAuth 2.0, link unlimited Google Drive folders, and browse photos and videos in a Google Photos-style timeline while keeping Google Drive as the original cloud storage source of truth.
+**Momento** (formerly DriveLens) is a private, multi-user, multi-account Google Drive photo and video gallery platform. Users connect one or more Google accounts via OAuth 2.0, link unlimited Google Drive folders, and browse photos and videos in a Google Photos-style timeline while keeping Google Drive as the original cloud storage source of truth.
 
 ---
 
@@ -94,7 +94,7 @@ npm run build
 - **Token Encryption**: Google OAuth refresh and access tokens are encrypted at rest with **AES-256-GCM** (`TOKEN_ENCRYPTION_KEY`) and are never returned to the React frontend.
 - **Cookie & CSRF Hardening**: Short-lived HTTP-only `drivelens_access` JWT (15m) + rotating `drivelens_refresh` JWT (7d) with `SameSite=Lax`, paired with double-submit `X-CSRF-Token` validation and Origin checking on mutating requests.
 - **Private Media Delivery**: Thumbnails (`/api/media/:id/thumbnail`) and original streams (`/api/media/:id/content`) authenticate the session and verify `media.userId === req.user.id` before streaming from Drive or local disk cache.
-- **Account Disconnect & Deletion**: Disconnecting a Google account revokes the OAuth token via Google's revocation endpoint and purges DriveLens credentials/folder indexes. Deleting a DriveLens account removes all user data and cached thumbnails without deleting any original Google Drive files.
+- **Account Disconnect & Deletion**: Disconnecting a Google account revokes the OAuth token via Google's revocation endpoint and purges Momento credentials/folder indexes. Deleting a Momento account removes all user data and cached thumbnails without deleting any original Google Drive files.
 
 ---
 

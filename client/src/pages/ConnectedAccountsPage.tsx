@@ -51,7 +51,7 @@ export function ConnectedAccountsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Connected Google Accounts</h1>
           <p className="text-sm text-muted-foreground">
-            Connect one or more private Google Drive accounts to index folders into your DriveLens
+            Connect one or more private Google Drive accounts to index folders into your Momento
             gallery.
           </p>
         </div>
@@ -106,7 +106,7 @@ export function ConnectedAccountsPage() {
             Privacy & Read-Only Scope
           </CardTitle>
           <CardDescription>
-            DriveLens uses <code>drive.readonly</code> so it can discover photos inside your private
+            Momento uses <code>drive.readonly</code> so it can discover photos inside your private
             folders without ever modifying or deleting original Google Drive files. Refresh tokens
             are encrypted with AES-256-GCM on the backend and never sent to the browser.
           </CardDescription>

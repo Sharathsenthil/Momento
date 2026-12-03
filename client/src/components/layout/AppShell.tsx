@@ -3,7 +3,6 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar,
-  Camera,
   Clock,
   Cloud,
   Film,
@@ -110,12 +109,12 @@ export function AppShell() {
     <div className="flex h-full flex-col justify-between py-4 px-3">
       <div className="space-y-6">
         <div className="flex items-center gap-2.5 px-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <Camera className="h-4 w-4" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2a2438] text-white text-xs font-bold tracking-tight">
+            M.
           </div>
           <div>
-            <div className="text-sm font-semibold tracking-tight">DriveLens</div>
-            <div className="text-[11px] text-muted-foreground">Private Drive Gallery</div>
+            <div className="text-sm font-semibold tracking-tight">Momento</div>
+            <div className="text-[11px] text-muted-foreground">Every moment, one place.</div>
           </div>
         </div>
 

@@ -133,7 +133,7 @@ export function FoldersPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Linked Drive Folders</h1>
           <p className="text-sm text-muted-foreground">
             Link folders from any connected Google account. Unlinking removes metadata from
-            DriveLens without touching Google Drive.
+            Momento without touching Google Drive.
           </p>
         </div>
 

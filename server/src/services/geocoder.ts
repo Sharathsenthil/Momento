@@ -54,7 +54,7 @@ export async function reverseGeocode(
 
     const res = await fetch(url, {
       headers: {
-        'User-Agent': 'DriveLens/1.0 (Private Photo Gallery)',
+        'User-Agent': 'Momento/1.0 (Private Photo Gallery)',
         Accept: 'application/json',
       },
       signal: AbortSignal.timeout(8000),

@@ -94,7 +94,7 @@ export function SettingsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Profile & Settings</h1>
         <p className="text-sm text-muted-foreground">
-          Manage your DriveLens profile, gallery preferences, and privacy controls.
+          Manage your Momento profile, gallery preferences, and privacy controls.
         </p>
       </div>
 
@@ -243,10 +243,10 @@ export function SettingsPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base text-destructive">
             <AlertTriangle className="h-4 w-4" />
-            Delete DriveLens Account
+            Delete Momento Account
           </CardTitle>
           <CardDescription>
-            Removes your DriveLens profile, encrypted Google OAuth tokens, indexed metadata, albums,
+            Removes your Momento profile, encrypted Google OAuth tokens, indexed metadata, albums,
             and cached thumbnails. Your original photos and folders in Google Drive are never
             deleted.
           </CardDescription>

@@ -17,7 +17,7 @@ async function start() {
   await recoverInterruptedSyncJobs();
   startBackgroundSyncScheduler();
   const server = app.listen(env.PORT, () => {
-    console.log(`DriveLens server listening on ${env.SERVER_URL} (port ${env.PORT})`);
+    console.log(`Momento server listening on ${env.SERVER_URL} (port ${env.PORT})`);
   });
 
   const shutdown = async () => {
