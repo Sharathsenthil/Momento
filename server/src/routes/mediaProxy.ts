@@ -133,6 +133,26 @@ router.get('/:id/content', async (req, res, next) => {
       throw new AppError(404, 'MEDIA_NOT_FOUND', 'Media not found');
     }
 
+    const isViewMode = req.query.mode === 'view' && req.query.download !== '1';
+    const previewPath = path.resolve(
+      env.THUMBNAIL_CACHE_DIR,
+      req.user!.id,
+      'previews',
+      `${String(media._id)}.webp`,
+    );
+
+    if (isViewMode && media.mediaType === 'image') {
+      try {
+        await fsp.access(previewPath);
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'private, max-age=604800');
+        fs.createReadStream(previewPath).pipe(res);
+        return;
+      } catch {
+        // Cache miss: generate cached 1600px view-resolution WebP below
+      }
+    }
+
     const account = await GoogleAccount.findOne({
       _id: media.googleAccountId,
       userId: req.user!.id,
@@ -144,6 +164,34 @@ router.get('/:id/content', async (req, res, next) => {
     const { drive } = await getDriveClientForAccount(account);
     const rangeHeader = req.get('range');
     const isDownload = req.query.download === '1';
+
+    if (isViewMode && media.mediaType === 'image') {
+      const driveRes = await withRetry(() =>
+        drive.files.get(
+          { fileId: media.driveFileId, alt: 'media', supportsAllDrives: true },
+          { responseType: 'arraybuffer' },
+        ),
+      );
+      const rawBuf = Buffer.from(driveRes.data as ArrayBuffer);
+      try {
+        const viewBuf = await sharp(rawBuf, { failOn: 'none' })
+          .rotate()
+          .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 85 })
+          .toBuffer();
+        await fsp.mkdir(path.dirname(previewPath), { recursive: true });
+        await fsp.writeFile(previewPath, viewBuf);
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'private, max-age=604800');
+        res.send(viewBuf);
+        return;
+      } catch {
+        res.setHeader('Content-Type', media.mimeType || 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.send(rawBuf);
+        return;
+      }
+    }
 
     const driveRes = await withRetry(() =>
       drive.files.get(
@@ -158,7 +206,7 @@ router.get('/:id/content', async (req, res, next) => {
     res.status(rangeHeader ? 206 : 200);
     res.setHeader('Content-Type', media.mimeType || 'application/octet-stream');
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
 
     const contentLength = driveRes.headers['content-length'];
     const contentRange = driveRes.headers['content-range'];

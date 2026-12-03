@@ -11,6 +11,7 @@ import {
   FolderPlus,
   Heart,
   Info,
+  Loader2,
   MapPin,
   Maximize2,
   X,
@@ -59,6 +60,7 @@ export function MediaViewerModal({
   const [zoom, setZoom] = useState(1);
   const [showOriginalRes, setShowOriginalRes] = useState(false);
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 
   const item = currentIndex !== null ? items[currentIndex] : undefined;
 
@@ -84,7 +86,21 @@ export function MediaViewerModal({
     setZoom(1);
     setShowOriginalRes(false);
     setAlbumPickerOpen(false);
+    setLoadedSrc(null);
   }, [currentIndex]);
+
+  // Preload adjacent images so switching with Prev/Next is instant
+  useEffect(() => {
+    if (currentIndex === null) return;
+    const neighborIndices = [currentIndex + 1, currentIndex + 2, currentIndex - 1];
+    for (const idx of neighborIndices) {
+      const neighbor = items[idx];
+      if (neighbor && neighbor.mediaType === 'image') {
+        const preloader = new Image();
+        preloader.src = `/api/media/${neighbor.id}/content?mode=view`;
+      }
+    }
+  }, [currentIndex, items]);
 
   useEffect(() => {
     if (currentIndex === null || !item) return;
@@ -115,8 +131,13 @@ export function MediaViewerModal({
 
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex < items.length - 1;
-  const contentUrl = `/api/media/${item.id}/content`;
+  const contentUrl =
+    item.mediaType === 'image' && !showOriginalRes
+      ? `/api/media/${item.id}/content?mode=view`
+      : `/api/media/${item.id}/content`;
+  const thumbUrl = `/api/media/${item.id}/thumbnail`;
   const downloadUrl = `/api/media/${item.id}/content?download=1`;
+  const isHighResLoaded = loadedSrc === contentUrl;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/95 text-white flex flex-col">
@@ -293,18 +314,36 @@ export function MediaViewerModal({
               className="max-h-full max-w-full rounded-lg shadow-2xl"
             />
           ) : (
-            <img
-              key={item.id}
-              src={contentUrl}
-              alt={item.fileName}
-              style={{ transform: `scale(${zoom})` }}
-              className={cn(
-                'transition-transform duration-150 select-none',
-                showOriginalRes
-                  ? 'max-w-none max-h-none'
-                  : 'max-h-full max-w-full object-contain',
+            <div className="relative flex items-center justify-center max-h-full max-w-full">
+              {!isHighResLoaded && (
+                <>
+                  <img
+                    src={thumbUrl}
+                    alt={item.fileName}
+                    style={{ transform: `scale(${zoom})` }}
+                    className="max-h-[calc(100vh-6rem)] max-w-full object-contain opacity-85 transition-transform duration-150 select-none"
+                  />
+                  <div className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[11px] text-white/90">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Loading full view...
+                  </div>
+                </>
               )}
-            />
+              <img
+                key={contentUrl}
+                src={contentUrl}
+                alt={item.fileName}
+                onLoad={() => setLoadedSrc(contentUrl)}
+                style={{ transform: `scale(${zoom})` }}
+                className={cn(
+                  'transition-transform duration-150 select-none',
+                  !isHighResLoaded && 'opacity-0 absolute pointer-events-none',
+                  showOriginalRes
+                    ? 'max-w-none max-h-none'
+                    : 'max-h-[calc(100vh-6rem)] max-w-full object-contain',
+                )}
+              />
+            </div>
           )}
 
           {hasNext && (
