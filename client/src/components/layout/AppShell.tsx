@@ -320,7 +320,7 @@ export function AppShell() {
   );
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex">
+    <div className="min-h-screen bg-background text-foreground flex overflow-x-hidden">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-72 shrink-0 border-r bg-card/40 sticky top-0 h-screen">
         {SidebarContent}
@@ -337,11 +337,12 @@ export function AppShell() {
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Close menu"
               className="absolute right-3 top-4"
               style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}
               onClick={() => setMobileMenuOpen(false)}
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </Button>
             {SidebarContent}
           </aside>
@@ -367,14 +368,15 @@ export function AppShell() {
               </Button>
 
               <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0">
-                <Search className="absolute left-3.5 top-3 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute left-3.5 top-3 h-4 w-4 text-muted-foreground pointer-events-none" aria-hidden="true" />
                 <Input
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
                   placeholder="Search photos, places, cameras..."
+                  aria-label="Search library"
                   className={cn(
                     'h-10 pl-10 rounded-full bg-muted/50 border-transparent focus-visible:border-input',
-                    searchText && 'pr-9',
+                    searchText && 'pr-10',
                   )}
                 />
                 {searchText && (
@@ -385,9 +387,9 @@ export function AppShell() {
                       setSearchText('');
                       navigate('/');
                     }}
-                    className="absolute right-3 top-2.5 rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                    className="absolute right-1 top-0.5 flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
               </form>
@@ -424,7 +426,7 @@ export function AppShell() {
                 size="icon"
                 className="rounded-full"
                 onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-                title="Toggle theme"
+                aria-label={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
               >
                 {resolvedTheme === 'dark' ? (
                   <Sun className="h-4 w-4" />
@@ -515,12 +517,12 @@ export function AppShell() {
               end={tab.end}
               className={({ isActive }) =>
                 cn(
-                  'relative flex flex-col items-center justify-center gap-1 px-2 py-1 rounded-xl text-[11px] font-medium min-w-[56px] transition-colors',
+                  'relative flex flex-col items-center justify-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-medium min-h-[48px] min-w-[60px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                   isActive ? 'text-primary' : 'text-muted-foreground',
                 )
               }
             >
-              <tab.icon className="h-5 w-5" />
+              <tab.icon className="h-5 w-5" aria-hidden="true" />
               <span>{tab.label}</span>
               {tab.to === '/spaces' && pendingInvites.length > 0 && (
                 <span className="absolute top-0.5 right-2 h-2 w-2 rounded-full bg-primary" />

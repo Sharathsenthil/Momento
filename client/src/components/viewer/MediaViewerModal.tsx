@@ -383,7 +383,12 @@ export function MediaViewerModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-black text-white flex flex-col animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={item.fileName}
+      className="fixed inset-0 z-50 bg-black text-white flex flex-col animate-in fade-in duration-200"
+    >
       {/* Top Overlay Header (iOS Photos style on phone, filename + date + controls on tablet/PC) */}
       <div
         style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
@@ -395,9 +400,9 @@ export function MediaViewerModal({
               type="button"
               onClick={() => (showInfo ? setShowInfo(false) : onClose())}
               aria-label="Back to gallery"
-              className="pointer-events-auto flex h-10 w-10 md:h-11 md:w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all"
+              className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all"
             >
-              <ChevronLeft className="h-5 w-5 md:h-6 md:w-6" />
+              <ChevronLeft className="h-5 w-5 md:h-6 md:w-6" aria-hidden="true" />
             </button>
 
             <div className="hidden sm:flex items-center gap-2 min-w-0 pointer-events-auto">
@@ -424,9 +429,10 @@ export function MediaViewerModal({
               type="button"
               onClick={() => setMoreMenuOpen((v) => !v)}
               aria-label="More options"
-              className="flex h-10 w-10 md:h-11 md:w-11 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all"
+              aria-expanded={moreMenuOpen}
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all"
             >
-              <MoreHorizontal className="h-5 w-5 md:h-6 md:w-6" />
+              <MoreHorizontal className="h-5 w-5 md:h-6 md:w-6" aria-hidden="true" />
             </button>
 
             {moreMenuOpen && (
@@ -777,9 +783,9 @@ export function MediaViewerModal({
           <a
             href={downloadUrl}
             aria-label="Download original"
-            className="pointer-events-auto flex h-11 w-11 md:h-12 md:w-12 items-center justify-center rounded-full border border-white/15 bg-zinc-900/80 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all shadow-lg"
+            className="pointer-events-auto flex h-11 w-11 md:h-12 md:w-12 items-center justify-center rounded-full border border-white/15 bg-zinc-900/80 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all shadow-lg"
           >
-            <Download className="h-5 w-5 md:h-[22px] md:w-[22px]" />
+            <Download className="h-5 w-5 md:h-[22px] md:w-[22px]" aria-hidden="true" />
           </a>
 
           {/* Center Pill: Favorite | Info (ⓘ) | Add to Album */}
@@ -788,9 +794,11 @@ export function MediaViewerModal({
               type="button"
               onClick={() => onToggleFavorite(item.id)}
               aria-label="Favorite"
-              className="flex h-9 w-11 md:h-10 md:w-14 items-center justify-center rounded-full hover:bg-white/10 active:scale-95 transition-all"
+              aria-pressed={item.isFavorite}
+              className="flex h-10 w-11 md:h-10 md:w-14 items-center justify-center rounded-full hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all"
             >
               <Heart
+                aria-hidden="true"
                 className={cn(
                   'h-5 w-5 md:h-[22px] md:w-[22px]',
                   item.isFavorite ? 'fill-rose-500 text-rose-500' : 'text-white',
@@ -802,24 +810,26 @@ export function MediaViewerModal({
               type="button"
               onClick={() => setShowInfo((v) => !v)}
               aria-label="Photo details"
+              aria-expanded={showInfo}
               className={cn(
-                'flex h-9 w-11 md:h-10 md:w-14 items-center justify-center rounded-full active:scale-95 transition-all',
+                'flex h-10 w-11 md:h-10 md:w-14 items-center justify-center rounded-full active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all',
                 showInfo ? 'bg-white text-black' : 'text-white hover:bg-white/10',
               )}
             >
-              <Info className="h-5 w-5 md:h-[22px] md:w-[22px]" />
+              <Info className="h-5 w-5 md:h-[22px] md:w-[22px]" aria-hidden="true" />
             </button>
 
             <button
               type="button"
               onClick={() => setAlbumPickerOpen((v) => !v)}
               aria-label="Add to album"
+              aria-expanded={albumPickerOpen}
               className={cn(
-                'flex h-9 w-11 md:h-10 md:w-14 items-center justify-center rounded-full active:scale-95 transition-all',
+                'flex h-10 w-11 md:h-10 md:w-14 items-center justify-center rounded-full active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all',
                 albumPickerOpen ? 'bg-white/20 text-white' : 'text-white hover:bg-white/10',
               )}
             >
-              <FolderPlus className="h-5 w-5 md:h-[22px] md:w-[22px]" />
+              <FolderPlus className="h-5 w-5 md:h-[22px] md:w-[22px]" aria-hidden="true" />
             </button>
           </div>
 
@@ -830,9 +840,9 @@ export function MediaViewerModal({
               target="_blank"
               rel="noreferrer"
               aria-label="Open in Google Drive"
-              className="pointer-events-auto flex h-11 w-11 md:h-12 md:w-12 items-center justify-center rounded-full border border-white/15 bg-zinc-900/80 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all shadow-lg"
+              className="pointer-events-auto flex h-11 w-11 md:h-12 md:w-12 items-center justify-center rounded-full border border-white/15 bg-zinc-900/80 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all shadow-lg"
             >
-              <ExternalLink className="h-5 w-5 md:h-[22px] md:w-[22px]" />
+              <ExternalLink className="h-5 w-5 md:h-[22px] md:w-[22px]" aria-hidden="true" />
             </a>
           ) : (
             <div className="h-11 w-11 md:h-12 md:w-12" aria-hidden="true" />

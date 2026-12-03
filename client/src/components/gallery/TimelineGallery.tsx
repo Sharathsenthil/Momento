@@ -169,13 +169,20 @@ export function TimelineGallery({
                   {group.entries.map(({ item, flatIndex }) => {
                     const isSelected = Boolean(selectionMode && selectedIds?.has(item.id));
                     return (
-                      <div
+                      <button
                         key={item.id}
+                        type="button"
                         onClick={() =>
                           selectionMode ? onToggleSelect?.(item.id) : onSelectMedia(flatIndex)
                         }
+                        aria-label={
+                          selectionMode
+                            ? `${isSelected ? 'Deselect' : 'Select'} ${item.fileName}`
+                            : `Open ${item.fileName}`
+                        }
+                        aria-pressed={selectionMode ? isSelected : undefined}
                         className={cn(
-                          'group relative aspect-square overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer transition-transform duration-150 active:scale-[0.97]',
+                          'group relative aspect-square w-full overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer text-left transition-transform duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
                           isSelected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
                         )}
                       >
@@ -192,19 +199,20 @@ export function TimelineGallery({
                         />
 
                         {item.mediaType === 'video' && (
-                          <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
-                            <Play className="h-3 w-3 fill-white" />
-                            {formatDuration(item.durationSeconds)}
+                          <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white">
+                            <Play className="h-3 w-3 fill-white" aria-hidden="true" />
+                            <span>{formatDuration(item.durationSeconds)}</span>
                           </div>
                         )}
 
                         {selectionMode && (
                           <div
+                            aria-hidden="true"
                             className={cn(
                               'absolute top-2 left-2 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow-sm transition-colors',
                               isSelected
                                 ? 'border-primary bg-primary text-primary-foreground'
-                                : 'border-white/90 bg-black/35 text-transparent',
+                                : 'border-white/90 bg-black/40 text-transparent',
                             )}
                           >
                             <Check className="h-3.5 w-3.5 stroke-[3]" />
@@ -216,7 +224,7 @@ export function TimelineGallery({
                             {item.gps.city}
                           </div>
                         )}
-                      </div>
+                      </button>
                     );
                   })}
                 </div>

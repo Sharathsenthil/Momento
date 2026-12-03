@@ -148,40 +148,39 @@ export function AlbumDetailPage() {
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2.5">
           {items.map((item, idx) => (
-            <div
-              key={item.id}
-              onClick={() => setViewerIndex(idx)}
-              className="group relative aspect-square rounded-xl overflow-hidden bg-muted cursor-pointer"
-            >
-              <img
-                src={`/api/media/${item.id}/thumbnail`}
-                alt={item.fileName}
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div key={item.id} className="group relative aspect-square rounded-xl overflow-hidden bg-muted">
+              <button
+                type="button"
+                onClick={() => setViewerIndex(idx)}
+                aria-label={`Open ${item.fileName}`}
+                className="block h-full w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              >
+                <img
+                  src={`/api/media/${item.id}/thumbnail`}
+                  alt={item.fileName}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                />
+              </button>
+              <div className="absolute top-2 right-2 flex gap-1.5 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                 {idx > 0 && (
                   <button
                     type="button"
-                    title="Move earlier"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      swapWithPrev(idx);
-                    }}
-                    className="rounded-full bg-black/60 p-1.5 text-white hover:bg-black/80"
+                    aria-label={`Move ${item.fileName} earlier`}
+                    onClick={() => swapWithPrev(idx)}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                   >
-                    <ArrowLeftRight className="h-3.5 w-3.5" />
+                    <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 )}
                 <button
                   type="button"
-                  title="Remove from album"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeItemMutation.mutate(item.id);
-                  }}
-                  className="rounded-full bg-black/60 p-1.5 text-white hover:bg-rose-600"
+                  aria-label={`Remove ${item.fileName} from album`}
+                  onClick={() => removeItemMutation.mutate(item.id)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
             </div>
