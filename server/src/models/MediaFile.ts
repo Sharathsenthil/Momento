@@ -123,6 +123,7 @@ mediaFileSchema.index({ userId: 1, folderIds: 1, captureDate: -1 });
 mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, indexedAt: -1 });
 mediaFileSchema.index({ userId: 1, mediaType: 1, captureDate: -1 });
 mediaFileSchema.index({ userId: 1, 'gps.latitude': 1, 'gps.longitude': 1 });
+mediaFileSchema.index({ userId: 1, isTrashedInDrive: 1, 'gps.latitude': 1, 'gps.longitude': 1 });
 mediaFileSchema.index({ userId: 1, 'camera.make': 1, 'camera.model': 1 });
 mediaFileSchema.index({ userId: 1, 'gps.country': 1, 'gps.city': 1 });
 

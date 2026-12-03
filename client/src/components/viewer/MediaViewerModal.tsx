@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar,
@@ -58,9 +58,18 @@ export function MediaViewerModal({
   const queryClient = useQueryClient();
   const [showInfo, setShowInfo] = useState(true);
   const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [showOriginalRes, setShowOriginalRes] = useState(false);
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
 
   const item = currentIndex !== null ? items[currentIndex] : undefined;
 
@@ -84,10 +93,30 @@ export function MediaViewerModal({
 
   useEffect(() => {
     setZoom(1);
+    setPan({ x: 0, y: 0 });
     setShowOriginalRes(false);
     setAlbumPickerOpen(false);
     setLoadedSrc(null);
   }, [currentIndex]);
+
+  // Mouse wheel zoom in/out on the viewer stage
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || currentIndex === null || !item || item.mediaType !== 'image') return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 0.2 : -0.2;
+      setZoom((prev) => {
+        const next = Math.min(5, Math.max(0.5, Number((prev + step).toFixed(2))));
+        if (next <= 1) setPan({ x: 0, y: 0 });
+        return next;
+      });
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [currentIndex, item]);
 
   // Preload adjacent images so switching with Prev/Next is instant
   useEffect(() => {
@@ -113,9 +142,13 @@ export function MediaViewerModal({
       } else if (e.key === 'ArrowRight' && currentIndex < items.length - 1) {
         onNavigate(currentIndex + 1);
       } else if (e.key === '+' || e.key === '=') {
-        setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))));
+        setZoom((z) => Math.min(5, Number((z + 0.25).toFixed(2))));
       } else if (e.key === '-') {
-        setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))));
+        setZoom((z) => {
+          const next = Math.max(0.5, Number((z - 0.25).toFixed(2)));
+          if (next <= 1) setPan({ x: 0, y: 0 });
+          return next;
+        });
       } else if (e.key.toLowerCase() === 'i') {
         setShowInfo((s) => !s);
       } else if (e.key.toLowerCase() === 'f') {
@@ -166,7 +199,13 @@ export function MediaViewerModal({
                 size="icon"
                 className="text-white hover:bg-white/10"
                 title="Zoom out (-)"
-                onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                onClick={() =>
+                  setZoom((z) => {
+                    const next = Math.max(0.5, Number((z - 0.25).toFixed(2)));
+                    if (next <= 1) setPan({ x: 0, y: 0 });
+                    return next;
+                  })
+                }
               >
                 <ZoomOut className="h-4 w-4" />
               </Button>
@@ -178,7 +217,7 @@ export function MediaViewerModal({
                 size="icon"
                 className="text-white hover:bg-white/10"
                 title="Zoom in (+)"
-                onClick={() => setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))}
+                onClick={() => setZoom((z) => Math.min(5, Number((z + 0.25).toFixed(2))))}
               >
                 <ZoomIn className="h-4 w-4" />
               </Button>
@@ -192,6 +231,7 @@ export function MediaViewerModal({
                 onClick={() => {
                   setShowOriginalRes((v) => !v);
                   setZoom(1);
+                  setPan({ x: 0, y: 0 });
                 }}
               >
                 <Maximize2 className="h-3.5 w-3.5" />
@@ -293,7 +333,45 @@ export function MediaViewerModal({
 
       {/* Viewer Body */}
       <div className="flex-1 flex min-h-0">
-        <div className="relative flex-1 flex items-center justify-center overflow-auto p-4">
+        <div
+          ref={stageRef}
+          onMouseDown={(e) => {
+            if (zoom <= 1 || item.mediaType !== 'image') return;
+            dragRef.current = {
+              active: true,
+              startX: e.clientX,
+              startY: e.clientY,
+              origX: pan.x,
+              origY: pan.y,
+            };
+          }}
+          onMouseMove={(e) => {
+            if (!dragRef.current.active) return;
+            setPan({
+              x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
+              y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
+            });
+          }}
+          onMouseUp={() => {
+            dragRef.current.active = false;
+          }}
+          onMouseLeave={() => {
+            dragRef.current.active = false;
+          }}
+          onDoubleClick={() => {
+            if (item.mediaType !== 'image') return;
+            if (zoom > 1) {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            } else {
+              setZoom(2);
+            }
+          }}
+          className={cn(
+            'relative flex-1 flex items-center justify-center overflow-hidden p-4',
+            zoom > 1 && item.mediaType === 'image' ? 'cursor-grab active:cursor-grabbing' : '',
+          )}
+        >
           {hasPrev && (
             <button
               type="button"
@@ -320,8 +398,11 @@ export function MediaViewerModal({
                   <img
                     src={thumbUrl}
                     alt={item.fileName}
-                    style={{ transform: `scale(${zoom})` }}
-                    className="max-h-[calc(100vh-6rem)] max-w-full object-contain opacity-85 transition-transform duration-150 select-none"
+                    draggable={false}
+                    style={{
+                      transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                    }}
+                    className="max-h-[calc(100vh-6rem)] max-w-full object-contain opacity-85 transition-transform duration-75 select-none"
                   />
                   <div className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[11px] text-white/90">
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -333,10 +414,13 @@ export function MediaViewerModal({
                 key={contentUrl}
                 src={contentUrl}
                 alt={item.fileName}
+                draggable={false}
                 onLoad={() => setLoadedSrc(contentUrl)}
-                style={{ transform: `scale(${zoom})` }}
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                }}
                 className={cn(
-                  'transition-transform duration-150 select-none',
+                  'transition-transform duration-75 select-none',
                   !isHighResLoaded && 'opacity-0 absolute pointer-events-none',
                   showOriginalRes
                     ? 'max-w-none max-h-none'

@@ -76,8 +76,10 @@ export function GalleryPage({
       (filters.favoritesOnly && view !== 'favorites'),
   );
 
+  const apiView = view === 'timeline' ? 'all' : view;
+
   const mediaQuery = useInfiniteQuery({
-    queryKey: ['media-gallery', view, routeFolderId, filters, isSearchActive],
+    queryKey: ['media-gallery', apiView, routeFolderId, filters, isSearchActive],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({
@@ -101,7 +103,6 @@ export function GalleryPage({
         return apiFetch<MediaListResponse>(`/api/media/search?${params.toString()}`);
       }
 
-      const apiView = view === 'timeline' ? 'all' : view;
       params.set('view', apiView);
       if (routeFolderId) params.set('folderId', routeFolderId);
       return apiFetch<MediaListResponse>(`/api/media/timeline?${params.toString()}`);

@@ -98,50 +98,58 @@ router.get('/timeline', async (req, res, next) => {
         ? { indexedAt: -1, _id: -1 }
         : { captureDate: sortDir, _id: sortDir };
 
-    const [items, total, yearMonthAgg] = await Promise.all([
+    // Fetch limit + 1 so page > 1 avoids an extra countDocuments & full-library aggregation
+    const [rawItems, totalCount, yearMonthAgg] = await Promise.all([
       MediaFile.find(filter)
         .sort(sortSpec)
         .skip((page - 1) * limit)
-        .limit(limit)
+        .limit(limit + 1)
         .lean(),
-      MediaFile.countDocuments(filter),
-      MediaFile.aggregate([
-        { $match: { userId, isTrashedInDrive: { $ne: true } } },
-        {
-          $group: {
-            _id: {
-              year: { $year: '$captureDate' },
-              month: { $month: '$captureDate' },
+      page === 1 ? MediaFile.countDocuments(filter) : Promise.resolve(undefined),
+      page === 1
+        ? MediaFile.aggregate([
+            { $match: { userId, isTrashedInDrive: { $ne: true } } },
+            {
+              $group: {
+                _id: {
+                  year: { $year: '$captureDate' },
+                  month: { $month: '$captureDate' },
+                },
+                count: { $sum: 1 },
+              },
             },
-            count: { $sum: 1 },
-          },
-        },
-        { $sort: { '_id.year': -1, '_id.month': -1 } },
-      ]),
+            { $sort: { '_id.year': -1, '_id.month': -1 } },
+          ])
+        : Promise.resolve(undefined),
     ]);
 
-    const yearsMap = new Map<number, { month: number; count: number }[]>();
-    for (const row of yearMonthAgg as { _id: { year: number; month: number }; count: number }[]) {
-      const list = yearsMap.get(row._id.year) || [];
-      list.push({ month: row._id.month, count: row.count });
-      yearsMap.set(row._id.year, list);
-    }
+    const hasMore = rawItems.length > limit;
+    const items = hasMore ? rawItems.slice(0, limit) : rawItems;
 
-    const timelineNav = Array.from(yearsMap.entries()).map(([yr, months]) => ({
-      year: yr,
-      total: months.reduce((acc, m) => acc + m.count, 0),
-      months,
-    }));
+    let timelineNav: { year: number; total: number; months: { month: number; count: number }[] }[] | undefined;
+    if (yearMonthAgg) {
+      const yearsMap = new Map<number, { month: number; count: number }[]>();
+      for (const row of yearMonthAgg as { _id: { year: number; month: number }; count: number }[]) {
+        const list = yearsMap.get(row._id.year) || [];
+        list.push({ month: row._id.month, count: row.count });
+        yearsMap.set(row._id.year, list);
+      }
+      timelineNav = Array.from(yearsMap.entries()).map(([yr, months]) => ({
+        year: yr,
+        total: months.reduce((acc, m) => acc + m.count, 0),
+        months,
+      }));
+    }
 
     res.json({
       items: items.map((doc) => serializeMedia(doc, favoriteSet, folderNameMap)),
       pagination: {
         page,
         limit,
-        total,
-        hasMore: page * limit < total,
+        total: totalCount ?? (page - 1) * limit + items.length,
+        hasMore,
       },
-      timelineNav,
+      ...(timelineNav ? { timelineNav } : {}),
     });
   } catch (err) {
     next(err);

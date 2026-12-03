@@ -113,6 +113,7 @@ export function TimelineGallery({
             key={group.key}
             id={group.monthAnchor}
             data-year={group.year}
+            style={{ contentVisibility: 'auto', containIntrinsicSize: '260px' }}
             className="space-y-2.5 scroll-mt-20"
           >
             <h2 className="sticky top-16 z-10 bg-background/90 backdrop-blur py-1.5 text-sm font-semibold tracking-tight text-foreground">
