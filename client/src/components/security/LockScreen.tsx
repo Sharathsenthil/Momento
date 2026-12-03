@@ -24,26 +24,16 @@ export function LockScreen() {
   const queryClient = useQueryClient();
 
   const pinLength = user?.appLock?.pinLength === 6 ? 6 : 4;
-  const hasPassword = Boolean(user?.authProviders?.includes('local'));
-  const hasGoogle = Boolean(user?.authProviders?.includes('google'));
 
   const [digits, setDigits] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(() => {
-    const errParam = new URLSearchParams(window.location.search).get('pinResetError');
-    if (errParam === 'account_mismatch') {
-      return 'Google account did not match this Momento user. Try your Google account or Recovery Key.';
-    }
-    return null;
-  });
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [shake, setShake] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
   const [forgotOpen, setForgotOpen] = useState(false);
-  const [recoveryMode, setRecoveryMode] = useState<'recovery_code' | 'password'>(
-    user?.appLock?.hasRecoveryCode ? 'recovery_code' : hasPassword ? 'password' : 'recovery_code',
-  );
+  const [recoveryMode, setRecoveryMode] = useState<'passkey' | 'admin_recovery'>('passkey');
   const [recoveryCode, setRecoveryCode] = useState('');
-  const [accountPassword, setAccountPassword] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
   const [newPinAfterRecovery, setNewPinAfterRecovery] = useState('');
   const [newRecoveryBanner, setNewRecoveryBanner] = useState<string | null>(null);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
@@ -98,17 +88,17 @@ export function LockScreen() {
       apiFetch<{ user: UserProfile; recoveryCode?: string }>('/api/security/pin/recover', {
         method: 'POST',
         body: JSON.stringify(
-          recoveryMode === 'recovery_code'
+          recoveryMode === 'passkey'
             ? {
-                mode: 'recovery_code',
-                recoveryCode: recoveryCode.trim(),
-                ...(newPinAfterRecovery ? { newPin: newPinAfterRecovery } : {}),
-              }
+              mode: 'passkey',
+              passkey: recoveryCode.trim(),
+              ...(newPinAfterRecovery ? { newPin: newPinAfterRecovery } : {}),
+            }
             : {
-                mode: 'password',
-                password: accountPassword,
-                ...(newPinAfterRecovery ? { newPin: newPinAfterRecovery } : {}),
-              },
+              mode: 'admin_recovery',
+              adminPassword,
+              ...(newPinAfterRecovery ? { newPin: newPinAfterRecovery } : {}),
+            },
         ),
       }),
     onSuccess: (res) => {
@@ -184,10 +174,10 @@ export function LockScreen() {
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-500">
               <KeyRound className="h-6 w-6" />
             </div>
-            <CardTitle>PIN Updated — Save New Recovery Key</CardTitle>
+            <CardTitle>PIN Updated — Save New Passkey</CardTitle>
             <CardDescription>
-              Keep this key somewhere safe. If you ever forget your PIN, you can unlock Momento with
-              it.
+              Keep this passkey somewhere safe. You can use it anytime if you forget your PIN or
+              password.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -354,67 +344,47 @@ export function LockScreen() {
                 Reset PIN Lock
               </CardTitle>
               <CardDescription className="text-xs">
-                Verify your identity to unlock Momento and reset your PIN.
+                Use your Personal Passkey or ask your Admin for the shared recovery password.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {hasGoogle && (
-                <div className="space-y-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => {
-                      window.location.href = '/api/auth/google?purpose=reset_pin';
-                    }}
-                  >
-                    Verify with Google Account
-                  </Button>
-                  <div className="relative flex items-center justify-center text-[11px] text-muted-foreground">
-                    <span className="bg-card px-2">or reset manually</span>
-                  </div>
-                </div>
-              )}
-
-              {hasPassword && (
-                <div className="inline-flex w-full rounded-xl border bg-muted/40 p-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRecoveryMode('recovery_code');
-                      setErrorMsg(null);
-                    }}
-                    className={cn(
-                      'flex-1 rounded-lg py-1.5 font-medium transition-colors',
-                      recoveryMode === 'recovery_code'
-                        ? 'bg-background shadow-xs text-foreground'
-                        : 'text-muted-foreground',
-                    )}
-                  >
-                    Recovery Key
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRecoveryMode('password');
-                      setErrorMsg(null);
-                    }}
-                    className={cn(
-                      'flex-1 rounded-lg py-1.5 font-medium transition-colors',
-                      recoveryMode === 'password'
-                        ? 'bg-background shadow-xs text-foreground'
-                        : 'text-muted-foreground',
-                    )}
-                  >
-                    Password
-                  </button>
-                </div>
-              )}
+              <div className="inline-flex w-full rounded-xl border bg-muted/40 p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoveryMode('passkey');
+                    setErrorMsg(null);
+                  }}
+                  className={cn(
+                    'flex-1 rounded-lg py-1.5 font-medium transition-colors',
+                    recoveryMode === 'passkey'
+                      ? 'bg-background shadow-xs text-foreground'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  Passkey
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoveryMode('admin_recovery');
+                    setErrorMsg(null);
+                  }}
+                  className={cn(
+                    'flex-1 rounded-lg py-1.5 font-medium transition-colors',
+                    recoveryMode === 'admin_recovery'
+                      ? 'bg-background shadow-xs text-foreground'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  Ask Admin
+                </button>
+              </div>
 
               <form onSubmit={handleRecoverSubmit} className="space-y-3 text-xs">
-                {recoveryMode === 'recovery_code' ? (
+                {recoveryMode === 'passkey' ? (
                   <div className="space-y-1">
-                    <label className="font-medium text-muted-foreground">Recovery Key</label>
+                    <label className="font-medium text-muted-foreground">Personal Passkey</label>
                     <Input
                       value={recoveryCode}
                       onChange={(e) => setRecoveryCode(e.target.value)}
@@ -425,12 +395,14 @@ export function LockScreen() {
                   </div>
                 ) : (
                   <div className="space-y-1">
-                    <label className="font-medium text-muted-foreground">Account Password</label>
+                    <label className="font-medium text-muted-foreground">
+                      Admin Recovery Password
+                    </label>
                     <Input
                       type="password"
-                      value={accountPassword}
-                      onChange={(e) => setAccountPassword(e.target.value)}
-                      placeholder="Enter your Momento password"
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      placeholder="Shared recovery password from admin"
                       required
                     />
                   </div>

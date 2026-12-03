@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
+  Edit3,
   FolderOpen,
   Loader2,
+  Lock,
+  Mail,
   MailPlus,
   Plus,
   Trash2,
@@ -40,6 +43,8 @@ export function SpacesPage() {
   const [inviteRoles, setInviteRoles] = useState<Record<string, 'contributor' | 'viewer'>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
+  const [editFolderLabel, setEditFolderLabel] = useState('');
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['spaces'] });
@@ -122,6 +127,32 @@ export function SpacesPage() {
     mutationFn: (spaceId: string) => apiFetch(`/api/spaces/${spaceId}`, { method: 'DELETE' }),
     onSuccess: (_res, spaceId) => {
       if (activeSpaceId === spaceId) setActiveSpaceId(null);
+      invalidateAll();
+    },
+  });
+
+  const updateFolderMutation = useMutation({
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: { displayLabel?: string; spaceId?: string | null };
+    }) =>
+      apiFetch(`/api/folders/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      setEditingFolderId(null);
+      invalidateAll();
+    },
+  });
+
+  const unlinkFolderMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/folders/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
       invalidateAll();
     },
   });
@@ -342,6 +373,132 @@ export function SpacesPage() {
                         </div>
                       ))}
                     </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Shared Folders ({(space.sharedFolders ?? []).length})
+                    </div>
+                    {(space.sharedFolders ?? []).length === 0 ? (
+                      <div className="rounded-xl border border-dashed px-3.5 py-2.5 text-xs text-muted-foreground">
+                        No folders shared into this space yet. Click <strong>Manage Folders</strong>{' '}
+                        to share a Drive folder.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {space.sharedFolders!.map((sf) => (
+                          <div
+                            key={sf.id}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border bg-muted/20 px-3.5 py-2.5 text-xs"
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
+                              {editingFolderId === sf.id ? (
+                                <div className="flex flex-wrap items-center gap-2 max-w-md">
+                                  <Input
+                                    value={editFolderLabel}
+                                    onChange={(e) => setEditFolderLabel(e.target.value)}
+                                    className="h-8 flex-1 min-w-[150px]"
+                                  />
+                                  <Button
+                                    size="sm"
+                                    disabled={updateFolderMutation.isPending}
+                                    onClick={() =>
+                                      updateFolderMutation.mutate({
+                                        id: sf.id,
+                                        data: { displayLabel: editFolderLabel },
+                                      })
+                                    }
+                                  >
+                                    Save
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setEditingFolderId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Link
+                                    to={`/folders/${sf.id}`}
+                                    className="text-sm font-medium hover:underline truncate"
+                                  >
+                                    {sf.displayLabel}
+                                  </Link>
+                                  {sf.driveFolderName && sf.driveFolderName !== sf.displayLabel && (
+                                    <span className="text-muted-foreground">
+                                      ({sf.driveFolderName})
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+                                <span>{sf.isMine ? 'You' : sf.ownerName}</span>
+                                {sf.googleAccountEmail && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Mail className="h-3 w-3" />
+                                    Drive: {sf.googleAccountEmail}
+                                  </span>
+                                )}
+                                {sf.ownerEmail && sf.ownerEmail !== sf.googleAccountEmail && (
+                                  <span>Account: {sf.ownerEmail}</span>
+                                )}
+                                <span>
+                                  {sf.imageCount} photos · {sf.videoCount} videos
+                                </span>
+                              </div>
+                            </div>
+
+                            {sf.isMine && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 text-xs"
+                                  disabled={updateFolderMutation.isPending}
+                                  onClick={() =>
+                                    updateFolderMutation.mutate({
+                                      id: sf.id,
+                                      data: { spaceId: null },
+                                    })
+                                  }
+                                >
+                                  <Lock className="h-3 w-3" />
+                                  Unshare
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  title="Rename folder"
+                                  onClick={() => {
+                                    setEditingFolderId(sf.id);
+                                    setEditFolderLabel(sf.displayLabel);
+                                  }}
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-destructive hover:text-destructive"
+                                  title="Delete / unlink folder"
+                                  disabled={unlinkFolderMutation.isPending}
+                                  onClick={() => unlinkFolderMutation.mutate(sf.id)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {isOwner && (space.sentInvites ?? []).length > 0 && (

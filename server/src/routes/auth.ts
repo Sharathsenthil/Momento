@@ -6,18 +6,21 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import {
-  ACCESS_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
   clearAuthCookies,
   requireAuth,
   setAuthCookies,
   signAccessToken,
   signRefreshToken,
-  verifyAccessToken,
   verifyRefreshToken,
 } from '../middleware/auth.js';
 import { AppError, authRateLimiter } from '../middleware/security.js';
-import { generateRandomToken, hashToken } from '../utils/crypto.js';
+import {
+  generateRandomToken,
+  hashToken,
+  normalizePasskeyInput,
+  verifyAdminRecoveryPassword,
+} from '../utils/crypto.js';
 import { recordAuditLog } from '../utils/audit.js';
 
 const router = Router();
@@ -33,14 +36,20 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
-const forgotPasswordSchema = z.object({
-  email: z.string().trim().email('Valid email is required'),
-});
-
-const resetPasswordSchema = z.object({
-  token: z.string().min(16, 'Invalid reset token'),
-  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
-});
+const recoverPasswordSchema = z.discriminatedUnion('mode', [
+  z.object({
+    mode: z.literal('passkey'),
+    email: z.string().trim().email('Valid email is required'),
+    passkey: z.string().trim().min(6, 'Passkey is required').max(32),
+    newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  }),
+  z.object({
+    mode: z.literal('admin_recovery'),
+    email: z.string().trim().email('Valid email is required'),
+    adminPassword: z.string().min(1, 'Admin recovery password is required').max(128),
+    newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  }),
+]);
 
 async function issueSession(
   user: InstanceType<typeof User>,
@@ -175,110 +184,82 @@ router.post('/refresh', async (req, res, next) => {
   }
 });
 
-router.post('/forgot-password', authRateLimiter, async (req, res, next) => {
+router.post('/recover-password', authRateLimiter, async (req, res, next) => {
   try {
-    const data = forgotPasswordSchema.parse(req.body);
-    const user = await User.findOne({ email: data.email.toLowerCase() });
+    const data = recoverPasswordSchema.parse(req.body);
+    const normalizedEmail = data.email.toLowerCase();
 
-    if (user) {
-      const rawToken = generateRandomToken(32);
-      user.resetPasswordTokenHash = hashToken(rawToken);
-      user.resetPasswordExpiresAt = new Date(Date.now() + 60 * 60 * 1000);
-      await user.save();
-
-      await recordAuditLog({ userId: String(user._id), action: 'PASSWORD_RESET_REQUESTED', req });
-
-      if (env.NODE_ENV === 'development') {
-        console.log(
-          `[auth] Dev password reset URL: ${env.CLIENT_URL}/reset-password?token=${rawToken}`,
+    if (data.mode === 'admin_recovery') {
+      if (!env.ADMIN_RECOVERY_PASSWORD.trim()) {
+        throw new AppError(
+          503,
+          'ADMIN_RECOVERY_NOT_CONFIGURED',
+          'Admin recovery password is not configured on the server yet.',
         );
+      }
+      if (!verifyAdminRecoveryPassword(data.adminPassword)) {
+        throw new AppError(403, 'INVALID_ADMIN_PASSWORD', 'Admin recovery password is incorrect');
       }
     }
 
-    res.json({
-      message: 'If an account exists for that email, a password reset link has been issued.',
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.post('/reset-password', authRateLimiter, async (req, res, next) => {
-  try {
-    const data = resetPasswordSchema.parse(req.body);
-    const tokenHash = hashToken(data.token);
-
-    const user = await User.findOne({
-      resetPasswordTokenHash: tokenHash,
-      resetPasswordExpiresAt: { $gt: new Date() },
-    });
-
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
-      throw new AppError(400, 'INVALID_RESET_TOKEN', 'Reset token is invalid or expired');
+      throw new AppError(
+        data.mode === 'passkey' ? 403 : 404,
+        data.mode === 'passkey' ? 'INVALID_PASSKEY' : 'NOT_FOUND',
+        data.mode === 'passkey'
+          ? 'Email or passkey is incorrect'
+          : 'No Momento account found with that email',
+      );
     }
 
-    user.passwordHash = await bcrypt.hash(data.password, 12);
+    if (data.mode === 'passkey') {
+      const hash = user.passkeyHash || user.appLock?.recoveryCodeHash;
+      if (!hash) {
+        throw new AppError(
+          403,
+          'NO_PASSKEY',
+          'No passkey is set for this account. Ask admin for recovery.',
+        );
+      }
+      const matches = await bcrypt.compare(normalizePasskeyInput(data.passkey), hash);
+      if (!matches) {
+        throw new AppError(403, 'INVALID_PASSKEY', 'Email or passkey is incorrect');
+      }
+    }
+
+    user.passwordHash = await bcrypt.hash(data.newPassword, 12);
     if (!user.authProviders.includes('local')) {
       user.authProviders.push('local');
     }
-    user.resetPasswordTokenHash = undefined;
-    user.resetPasswordExpiresAt = undefined;
     user.refreshTokenHashes = [];
     await user.save();
 
-    await recordAuditLog({ userId: String(user._id), action: 'PASSWORD_RESET_COMPLETED', req });
+    await recordAuditLog({
+      userId: String(user._id),
+      action:
+        data.mode === 'passkey'
+          ? 'PASSWORD_RECOVERED_BY_PASSKEY'
+          : 'PASSWORD_RECOVERED_BY_ADMIN',
+      req,
+    });
+
     res.json({ message: 'Password updated successfully. You can now sign in.' });
   } catch (err) {
     next(err);
   }
 });
 
-router.get('/google', async (req, res) => {
+router.get('/google', (_req, res) => {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
     res.redirect(`${env.CLIENT_URL}/login?error=google_not_configured`);
     return;
   }
 
-  const purpose = req.query.purpose === 'reset_pin' ? 'reset_pin' : 'login';
-  let resetUserId: string | undefined;
-  let loginHint: string | undefined;
-
-  if (purpose === 'reset_pin') {
-    const accessToken = req.cookies?.[ACCESS_COOKIE_NAME] as string | undefined;
-    const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
-    try {
-      if (accessToken) {
-        const decodedAccess = verifyAccessToken(accessToken);
-        resetUserId = decodedAccess.sub;
-        loginHint = decodedAccess.email;
-      }
-    } catch {
-      // Fallback to refresh cookie below
-    }
-    if (!resetUserId && refreshToken) {
-      try {
-        const decodedRefresh = verifyRefreshToken(refreshToken);
-        const targetUser = await User.findById(decodedRefresh.sub).select('email').lean();
-        if (targetUser) {
-          resetUserId = decodedRefresh.sub;
-          loginHint = targetUser.email;
-        }
-      } catch {
-        // Invalid refresh token
-      }
-    }
-    if (!resetUserId) {
-      res.redirect(`${env.CLIENT_URL}/login?error=session_expired`);
-      return;
-    }
-  }
-
   const nonce = generateRandomToken(16);
-  const stateToken = jwt.sign(
-    { nonce, purpose, ...(resetUserId ? { userId: resetUserId } : {}) },
-    env.JWT_ACCESS_SECRET,
-    { expiresIn: '10m' },
-  );
+  const stateToken = jwt.sign({ nonce, purpose: 'login' }, env.JWT_ACCESS_SECRET, {
+    expiresIn: '10m',
+  });
 
   res.cookie('drivelens_oauth_state', nonce, {
     httpOnly: true,
@@ -298,8 +279,7 @@ router.get('/google', async (req, res) => {
     access_type: 'online',
     scope: ['openid', 'email', 'profile'],
     state: stateToken,
-    prompt: purpose === 'reset_pin' ? 'login' : 'select_account',
-    ...(loginHint ? { login_hint: loginHint } : {}),
+    prompt: 'select_account',
   });
 
   res.redirect(url);
@@ -320,9 +300,8 @@ router.get('/google/callback', async (req, res) => {
     const decoded = jwt.verify(state, env.JWT_ACCESS_SECRET) as {
       nonce: string;
       purpose: string;
-      userId?: string;
     };
-    if ((decoded.purpose !== 'login' && decoded.purpose !== 'reset_pin') || decoded.nonce !== cookieNonce) {
+    if (decoded.purpose !== 'login' || decoded.nonce !== cookieNonce) {
       res.redirect(`${env.CLIENT_URL}/login?error=oauth_state_mismatch`);
       return;
     }
@@ -345,41 +324,6 @@ router.get('/google/callback', async (req, res) => {
     }
 
     const normalizedEmail = profile.email.toLowerCase();
-
-    if (decoded.purpose === 'reset_pin') {
-      const targetUser = decoded.userId ? await User.findById(decoded.userId) : null;
-      const identityMatches = Boolean(
-        targetUser &&
-          ((targetUser.googleSubjectId && targetUser.googleSubjectId === profile.id) ||
-            targetUser.email === normalizedEmail),
-      );
-      if (!targetUser || !identityMatches) {
-        res.redirect(`${env.CLIENT_URL}/?pinResetError=account_mismatch`);
-        return;
-      }
-
-      targetUser.appLock = {
-        enabled: false,
-        pinLength: targetUser.appLock?.pinLength === 6 ? 6 : 4,
-        autoLockSeconds: targetUser.appLock?.autoLockSeconds ?? 60,
-        failedAttempts: 0,
-      };
-      if (!targetUser.authProviders.includes('google')) {
-        targetUser.authProviders.push('google');
-      }
-      if (!targetUser.googleSubjectId) {
-        targetUser.googleSubjectId = profile.id;
-      }
-      await targetUser.save();
-      await recordAuditLog({
-        userId: String(targetUser._id),
-        action: 'APP_LOCK_RECOVERED_BY_GOOGLE',
-        req,
-      });
-      await issueSession(targetUser, res);
-      res.redirect(`${env.CLIENT_URL}/settings?pinReset=1`);
-      return;
-    }
 
     let user = await User.findOne({
       $or: [{ googleSubjectId: profile.id }, { email: normalizedEmail }],

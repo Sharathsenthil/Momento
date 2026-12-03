@@ -70,44 +70,44 @@ export default function App() {
       <SpaceProvider>
         <LockProvider>
           <Routes>
-        <Route
-          path="/login"
-          element={
-            <PublicOnlyRoute>
-              <AuthPage initialMode="login" />
-            </PublicOnlyRoute>
-          }
-        />
-        <Route path="/reset-password" element={<AuthPage initialMode="reset" />} />
+            <Route
+              path="/login"
+              element={
+                <PublicOnlyRoute>
+                  <AuthPage initialMode="login" />
+                </PublicOnlyRoute>
+              }
+            />
+            <Route path="/reset-password" element={<Navigate to="/login" replace />} />
 
-        <Route
-          path="/"
-          element={
-            <ProtectedRoute>
-              <AppShell />
-            </ProtectedRoute>
-          }
-        >
-          <Route index element={<GalleryPage view="all" title="All Photos" />} />
-          <Route path="timeline" element={<GalleryPage view="timeline" title="Timeline" />} />
-          <Route
-            path="recent"
-            element={<GalleryPage view="recently-added" title="Recently Added" />}
-          />
-          <Route path="albums" element={<AlbumsPage />} />
-          <Route path="albums/:albumId" element={<AlbumDetailPage />} />
-          <Route path="favorites" element={<GalleryPage view="favorites" title="Favorites" />} />
-          <Route path="locations" element={<LocationsPage />} />
-          <Route path="videos" element={<GalleryPage view="videos" title="Videos" />} />
-          <Route path="folders" element={<FoldersPage />} />
-          <Route path="folders/:folderId" element={<GalleryPage view="folder" title="Folder Gallery" />} />
-          <Route path="spaces" element={<SpacesPage />} />
-          <Route path="accounts" element={<ConnectedAccountsPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-        </Route>
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <AppShell />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<GalleryPage view="all" title="All Photos" />} />
+              <Route path="timeline" element={<GalleryPage view="timeline" title="Timeline" />} />
+              <Route
+                path="recent"
+                element={<GalleryPage view="recently-added" title="Recently Added" />}
+              />
+              <Route path="albums" element={<AlbumsPage />} />
+              <Route path="albums/:albumId" element={<AlbumDetailPage />} />
+              <Route path="favorites" element={<GalleryPage view="favorites" title="Favorites" />} />
+              <Route path="locations" element={<LocationsPage />} />
+              <Route path="videos" element={<GalleryPage view="videos" title="Videos" />} />
+              <Route path="folders" element={<FoldersPage />} />
+              <Route path="folders/:folderId" element={<GalleryPage view="folder" title="Folder Gallery" />} />
+              <Route path="spaces" element={<SpacesPage />} />
+              <Route path="accounts" element={<ConnectedAccountsPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+            </Route>
 
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         </LockProvider>
       </SpaceProvider>
     </ThemeProvider>

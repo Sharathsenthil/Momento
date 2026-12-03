@@ -10,10 +10,9 @@ import {
   Film,
   FolderPlus,
   Image as ImageIcon,
-  Info,
   Loader2,
   Lock,
-  MoreVertical,
+  Mail,
   RefreshCw,
   Trash2,
   Users,
@@ -30,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -64,7 +64,6 @@ export function FoldersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState('');
   const [showSyncHistory, setShowSyncHistory] = useState(false);
-  const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
 
   const accountsQuery = useQuery({
     queryKey: ['google-accounts'],
@@ -139,8 +138,11 @@ export function FoldersPage() {
     mutationFn: (id: string) => apiFetch(`/api/folders/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['spaces'] });
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
+      queryClient.invalidateQueries({ queryKey: ['media-facets'] });
+      queryClient.invalidateQueries({ queryKey: ['media-locations'] });
     },
   });
 
@@ -151,6 +153,16 @@ export function FoldersPage() {
     (s) => s.myRole === 'owner' || s.myRole === 'contributor',
   );
   const syncStatus = syncStatusQuery.data;
+
+  // Group owned linked folders by connected Google account email ("mail-wise")
+  const foldersByEmail = new Map<string, LinkedFolder[]>();
+  for (const folder of folders) {
+    const emailKey = folder.googleAccountEmail || 'Google Account';
+    const existing = foldersByEmail.get(emailKey) || [];
+    existing.push(folder);
+    foldersByEmail.set(emailKey, existing);
+  }
+  const emailGroups = Array.from(foldersByEmail.entries());
 
   return (
     <div className="space-y-6">
@@ -234,25 +246,254 @@ export function FoldersPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-3">
-          {folders.map((folder) => {
-            const showDetails = Boolean(expandedDetails[folder.id]);
-            return (
-              <Card key={folder.id}>
-                <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-6">
+          <div className="space-y-4">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+              My Linked Folders (By Google Account)
+            </h2>
+            {emailGroups.map(([accountEmail, accountFolders]) => (
+              <div key={accountEmail} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2 text-sm font-medium min-w-0">
+                    <Mail className="h-4 w-4 text-primary shrink-0" />
+                    <span className="truncate">{accountEmail}</span>
+                  </div>
+                  <Badge variant="secondary" className="text-[11px] shrink-0">
+                    {accountFolders.length} {accountFolders.length === 1 ? 'folder' : 'folders'}
+                  </Badge>
+                </div>
+
+                <div className="grid gap-3">
+                  {accountFolders.map((folder) => (
+                    <Card key={folder.id}>
+                      <CardContent className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          {editingId === folder.id ? (
+                            <div className="flex flex-wrap items-center gap-2 max-w-md">
+                              <Input
+                                value={editLabel}
+                                onChange={(e) => setEditLabel(e.target.value)}
+                                className="h-8 flex-1 min-w-[160px]"
+                              />
+                              <Button
+                                size="sm"
+                                disabled={updateMutation.isPending}
+                                onClick={() =>
+                                  updateMutation.mutate({
+                                    id: folder.id,
+                                    data: { displayLabel: editLabel },
+                                  })
+                                }
+                              >
+                                Save
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Link
+                                to={`/folders/${folder.id}`}
+                                className="font-medium truncate hover:underline"
+                              >
+                                {folder.displayLabel}
+                              </Link>
+                              {folder.displayLabel !== folder.driveFolderName && (
+                                <span className="text-xs text-muted-foreground">
+                                  ({folder.driveFolderName})
+                                </span>
+                              )}
+                              {folder.syncStatus === 'syncing' && (
+                                <Badge variant="secondary" className="gap-1 whitespace-nowrap">
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  Syncing
+                                </Badge>
+                              )}
+                              {folder.syncStatus === 'error' && (
+                                <Badge variant="destructive" className="whitespace-nowrap">
+                                  Error
+                                </Badge>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                            <span className="inline-flex items-center gap-1">
+                              <ImageIcon className="h-3.5 w-3.5" /> {folder.imageCount} photos
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Film className="h-3.5 w-3.5" /> {folder.videoCount} videos
+                            </span>
+                            {folder.lastSyncedAt && (
+                              <span className="inline-flex items-center gap-1">
+                                <RefreshCw className="h-3 w-3" /> Synced{' '}
+                                {new Date(folder.lastSyncedAt).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                          {folder.lastError && (
+                            <div className="text-xs text-destructive">{folder.lastError}</div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-3 border-t md:border-t-0 md:pt-0 shrink-0">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant={folder.spaceName ? 'secondary' : 'outline'}
+                                size="sm"
+                                disabled={updateMutation.isPending}
+                                title="Folder sharing visibility (applies to all nested subfolders)"
+                                className="h-8 text-xs"
+                              >
+                                {folder.spaceName ? (
+                                  <>
+                                    <Users className="h-3.5 w-3.5 text-primary" />
+                                    <span>Shared: {folder.spaceName}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                                    <span>Private</span>
+                                  </>
+                                )}
+                                <ChevronDown className="h-3 w-3 opacity-60" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  updateMutation.mutate({
+                                    id: folder.id,
+                                    data: { spaceId: null },
+                                  })
+                                }
+                              >
+                                <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                                <span className="flex-1 text-xs">Private (Only me)</span>
+                                {!folder.spaceId && <Check className="h-3.5 w-3.5 text-primary" />}
+                              </DropdownMenuItem>
+                              {contributableSpaces.length > 0 && <DropdownMenuSeparator />}
+                              {contributableSpaces.map((sp) => (
+                                <DropdownMenuItem
+                                  key={sp.id}
+                                  onClick={() =>
+                                    updateMutation.mutate({
+                                      id: folder.id,
+                                      data: { spaceId: sp.id },
+                                    })
+                                  }
+                                >
+                                  <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                                  <span className="flex-1 text-xs truncate">Share: {sp.name}</span>
+                                  {folder.spaceId === sp.id && (
+                                    <Check className="h-3.5 w-3.5 text-primary" />
+                                  )}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs"
+                            disabled={triggerSyncMutation.isPending}
+                            onClick={() => triggerSyncMutation.mutate({ folderId: folder.id })}
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Sync
+                          </Button>
+
+                          <div
+                            className="flex items-center gap-1.5 text-xs text-muted-foreground px-1"
+                            title="Toggle background auto-sync"
+                          >
+                            <span className="hidden sm:inline">Auto</span>
+                            <Switch
+                              checked={folder.syncEnabled}
+                              onCheckedChange={(checked) =>
+                                updateMutation.mutate({
+                                  id: folder.id,
+                                  data: { syncEnabled: checked },
+                                })
+                              }
+                            />
+                          </div>
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            title="Rename display label"
+                            onClick={() => {
+                              setEditingId(folder.id);
+                              setEditLabel(folder.displayLabel);
+                            }}
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </Button>
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive"
+                            title="Delete / unlink folder"
+                            disabled={unlinkMutation.isPending}
+                            onClick={() => unlinkMutation.mutate(folder.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(sharedFolders.length > 0 || activeSpace) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Users className="h-4 w-4" />
+              {activeSpace
+                ? `Shared Folders in "${activeSpace.name}"`
+                : 'Shared Folders Across Your Spaces'}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2.5 text-xs">
+            {sharedFolders.length === 0 ? (
+              <div className="text-muted-foreground">
+                No folders shared in this space yet. Set any folder above from{' '}
+                <strong>Private</strong> to <strong>Share: {activeSpace?.name}</strong> (all nested
+                subfolders are included automatically).
+              </div>
+            ) : (
+              sharedFolders.map((sf) => (
+                <div
+                  key={sf.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border bg-muted/20 p-3"
+                >
                   <div className="space-y-1 min-w-0 flex-1">
-                    {editingId === folder.id ? (
-                      <div className="flex items-center gap-2 max-w-sm">
+                    {editingId === `shared:${sf.id}` ? (
+                      <div className="flex flex-wrap items-center gap-2 max-w-md">
                         <Input
                           value={editLabel}
                           onChange={(e) => setEditLabel(e.target.value)}
-                          className="h-8"
+                          className="h-8 flex-1 min-w-[150px]"
                         />
                         <Button
                           size="sm"
+                          disabled={updateMutation.isPending}
                           onClick={() =>
                             updateMutation.mutate({
-                              id: folder.id,
+                              id: sf.id,
                               data: { displayLabel: editLabel },
                             })
                           }
@@ -266,228 +507,73 @@ export function FoldersPage() {
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
-                          to={`/folders/${folder.id}`}
-                          className="font-medium truncate hover:underline"
+                          to={`/folders/${sf.id}`}
+                          className="text-sm font-medium hover:underline truncate"
                         >
-                          {folder.displayLabel}
+                          {sf.displayLabel}
                         </Link>
-                        {folder.syncStatus === 'syncing' && (
-                          <Badge variant="secondary" className="gap-1 whitespace-nowrap">
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                            Syncing
-                          </Badge>
-                        )}
-                        {folder.syncStatus === 'error' && (
-                          <Badge variant="destructive" className="whitespace-nowrap">
-                            Sync Error
+                        {!activeSpace && (
+                          <Badge variant="secondary" className="text-[11px]">
+                            Space: {sf.spaceName}
                           </Badge>
                         )}
                       </div>
                     )}
-
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                      <span>{folder.googleAccountEmail || 'Google Account'}</span>
-                      <span className="inline-flex items-center gap-1">
-                        <ImageIcon className="h-3.5 w-3.5" /> {folder.imageCount} photos
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Film className="h-3.5 w-3.5" /> {folder.videoCount} videos
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+                      <span>Shared by {sf.isMine ? 'You' : sf.ownerName}</span>
+                      {(sf.googleAccountEmail || sf.ownerEmail) && (
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="h-3 w-3" />
+                          {sf.googleAccountEmail || sf.ownerEmail}
+                        </span>
+                      )}
+                      <span>
+                        {sf.imageCount} photos · {sf.videoCount} videos
                       </span>
                     </div>
-
-                    {folder.lastError && (
-                      <div className="text-xs text-destructive">{folder.lastError}</div>
-                    )}
-
-                    {showDetails && (
-                      <div className="mt-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs text-muted-foreground space-y-1">
-                        <div>Account: {folder.googleAccountEmail || 'Google Account'}</div>
-                        {folder.displayLabel !== folder.driveFolderName && (
-                          <div>Drive Folder: {folder.driveFolderName}</div>
-                        )}
-                        <div>
-                          Status: <span className="capitalize">{folder.syncStatus}</span> · Auto
-                          sync {folder.syncEnabled ? 'on' : 'off'}
-                        </div>
-                        {folder.lastSyncedAt && (
-                          <div>
-                            Last synced {new Date(folder.lastSyncedAt).toLocaleString()}
-                          </div>
-                        )}
-                      </div>
-                    )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 pt-2.5 border-t sm:border-t-0 sm:pt-0 shrink-0">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant={folder.spaceName ? 'secondary' : 'outline'}
-                          size="sm"
-                          disabled={updateMutation.isPending}
-                          title="Folder sharing visibility (applies to all nested subfolders)"
-                          className="h-8 text-xs"
-                        >
-                          {folder.spaceName ? (
-                            <>
-                              <Users className="h-3.5 w-3.5 text-primary" />
-                              <span>Shared: {folder.spaceName}</span>
-                            </>
-                          ) : (
-                            <>
-                              <Lock className="h-3.5 w-3.5 text-muted-foreground" />
-                              <span>Private</span>
-                            </>
-                          )}
-                          <ChevronDown className="h-3 w-3 opacity-60" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-52">
-                        <DropdownMenuItem
-                          onClick={() =>
-                            updateMutation.mutate({
-                              id: folder.id,
-                              data: { spaceId: null },
-                            })
-                          }
-                        >
-                          <Lock className="h-3.5 w-3.5 text-muted-foreground" />
-                          <span className="flex-1 text-xs">Private (Only me)</span>
-                          {!folder.spaceId && <Check className="h-3.5 w-3.5 text-primary" />}
-                        </DropdownMenuItem>
-                        {contributableSpaces.length > 0 && <DropdownMenuSeparator />}
-                        {contributableSpaces.map((sp) => (
-                          <DropdownMenuItem
-                            key={sp.id}
-                            onClick={() =>
-                              updateMutation.mutate({
-                                id: folder.id,
-                                data: { spaceId: sp.id },
-                              })
-                            }
-                          >
-                            <Users className="h-3.5 w-3.5 text-muted-foreground" />
-                            <span className="flex-1 text-xs truncate">Share: {sp.name}</span>
-                            {folder.spaceId === sp.id && (
-                              <Check className="h-3.5 w-3.5 text-primary" />
-                            )}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs"
-                      disabled={triggerSyncMutation.isPending}
-                      onClick={() => triggerSyncMutation.mutate({ folderId: folder.id })}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      Sync
-                    </Button>
-
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Folder options">
-                          <MoreVertical className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-52">
-                        <DropdownMenuItem
-                          disabled={triggerSyncMutation.isPending}
-                          onClick={() => triggerSyncMutation.mutate({ folderId: folder.id })}
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          <span>Sync This Folder</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() =>
-                            updateMutation.mutate({
-                              id: folder.id,
-                              data: { syncEnabled: !folder.syncEnabled },
-                            })
-                          }
-                        >
-                          <Check
-                            className={cn(
-                              'h-3.5 w-3.5',
-                              folder.syncEnabled ? 'opacity-100 text-primary' : 'opacity-0',
-                            )}
-                          />
-                          <span>Auto Sync</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() =>
-                            setExpandedDetails((prev) => ({
-                              ...prev,
-                              [folder.id]: !prev[folder.id],
-                            }))
-                          }
-                        >
-                          <Info className="h-3.5 w-3.5" />
-                          <span>{showDetails ? 'Hide Details' : 'Folder Details'}</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => {
-                            setEditingId(folder.id);
-                            setEditLabel(folder.displayLabel);
-                          }}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          <span>Rename</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          className="text-destructive focus:text-destructive"
-                          onClick={() => unlinkMutation.mutate(folder.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>Unlink Folder</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-
-      {activeSpace && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Users className="h-4 w-4" />
-              Shared Folders in &ldquo;{activeSpace.name}&rdquo;
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            {sharedFolders.length === 0 ? (
-              <div className="text-muted-foreground">
-                No folders shared in this space yet. Set any folder above from{' '}
-                <strong>Private</strong> to <strong>Share in: {activeSpace.name}</strong> (all
-                nested subfolders will automatically be included).
-              </div>
-            ) : (
-              sharedFolders.map((sf) => (
-                <div
-                  key={sf.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2"
-                >
-                  <div>
-                    <Link to={`/folders/${sf.id}`} className="font-medium hover:underline">
-                      {sf.displayLabel}
-                    </Link>
-                    <span className="text-muted-foreground ml-2">
-                      shared by {sf.isMine ? 'You' : sf.ownerName}
-                    </span>
-                  </div>
-                  <div className="text-muted-foreground">
-                    {sf.imageCount} photos · {sf.videoCount} videos
-                  </div>
+                  {sf.isMine && (
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs"
+                        disabled={updateMutation.isPending}
+                        onClick={() =>
+                          updateMutation.mutate({
+                            id: sf.id,
+                            data: { spaceId: null },
+                          })
+                        }
+                      >
+                        <Lock className="h-3 w-3" />
+                        Make Private
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        title="Rename folder"
+                        onClick={() => {
+                          setEditingId(`shared:${sf.id}`);
+                          setEditLabel(sf.displayLabel);
+                        }}
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-destructive hover:text-destructive"
+                        title="Delete / unlink folder"
+                        disabled={unlinkMutation.isPending}
+                        onClick={() => unlinkMutation.mutate(sf.id)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))
             )}

@@ -101,33 +101,67 @@ router.get('/', async (req, res, next) => {
       imageCount: number;
       videoCount: number;
       syncStatus: string;
+      syncEnabled: boolean;
       lastSyncedAt?: Date;
       ownerName: string;
+      ownerEmail: string;
+      googleAccountEmail: string;
       isMine: boolean;
       spaceId: string;
       spaceName: string;
     }[] = [];
 
+    let targetSpaces: { _id: mongoose.Types.ObjectId; name: string }[] = [];
     if (spaceIdParam) {
       const { space } = await assertSpaceMembership(spaceIdParam, req.user!.id);
-      const spFolders = await LinkedFolder.find({ spaceId: space._id }).sort({ linkedAt: -1 }).lean();
-      const ownerIds = Array.from(new Set(spFolders.map((f) => String(f.userId))));
-      const owners = await User.find({ _id: { $in: ownerIds } }).select('_id displayName').lean();
-      const ownerMap = new Map(owners.map((o) => [String(o._id), o.displayName]));
+      targetSpaces = [{ _id: space._id, name: space.name }];
+    } else {
+      const memberSpaces = await Space.find({
+        'members.userId': new mongoose.Types.ObjectId(req.user!.id),
+      })
+        .select('_id name')
+        .lean();
+      targetSpaces = memberSpaces.map((s) => ({ _id: s._id, name: s.name }));
+    }
 
-      sharedFolders = spFolders.map((f) => ({
-        id: String(f._id),
-        displayLabel: f.displayLabel,
-        driveFolderName: f.driveFolderName,
-        imageCount: f.imageCount,
-        videoCount: f.videoCount,
-        syncStatus: f.syncStatus,
-        lastSyncedAt: f.lastSyncedAt,
-        ownerName: ownerMap.get(String(f.userId)) || 'Collaborator',
-        isMine: String(f.userId) === req.user!.id,
-        spaceId: String(space._id),
-        spaceName: space.name,
-      }));
+    if (targetSpaces.length > 0) {
+      const targetSpaceMap = new Map(targetSpaces.map((s) => [String(s._id), s.name]));
+      const spFolders = await LinkedFolder.find({
+        spaceId: { $in: targetSpaces.map((s) => s._id) },
+      })
+        .sort({ linkedAt: -1 })
+        .lean();
+
+      const ownerIds = Array.from(new Set(spFolders.map((f) => String(f.userId))));
+      const sharedGaIds = Array.from(new Set(spFolders.map((f) => f.googleAccountId)));
+
+      const [owners, sharedGas] = await Promise.all([
+        User.find({ _id: { $in: ownerIds } }).select('_id displayName email').lean(),
+        GoogleAccount.find({ _id: { $in: sharedGaIds } }).select('_id email').lean(),
+      ]);
+
+      const ownerMap = new Map(owners.map((o) => [String(o._id), o]));
+      const sharedGaMap = new Map(sharedGas.map((g) => [String(g._id), g.email]));
+
+      sharedFolders = spFolders.map((f) => {
+        const owner = ownerMap.get(String(f.userId));
+        return {
+          id: String(f._id),
+          displayLabel: f.displayLabel,
+          driveFolderName: f.driveFolderName,
+          imageCount: f.imageCount,
+          videoCount: f.videoCount,
+          syncStatus: f.syncStatus,
+          syncEnabled: f.syncEnabled,
+          lastSyncedAt: f.lastSyncedAt,
+          ownerName: owner?.displayName || 'Collaborator',
+          ownerEmail: owner?.email || '',
+          googleAccountEmail: sharedGaMap.get(String(f.googleAccountId)) || '',
+          isMine: String(f.userId) === req.user!.id,
+          spaceId: String(f.spaceId),
+          spaceName: targetSpaceMap.get(String(f.spaceId)) || 'Shared Space',
+        };
+      });
     }
 
     res.json({
@@ -240,8 +274,9 @@ router.patch('/:id', async (req, res, next) => {
     }
 
     await folder.save();
+    const account = await GoogleAccount.findById(folder.googleAccountId).select('email').lean();
 
-    res.json({ folder: folder.toDTO(undefined, spaceName) });
+    res.json({ folder: folder.toDTO(account?.email, spaceName) });
   } catch (err) {
     next(err);
   }

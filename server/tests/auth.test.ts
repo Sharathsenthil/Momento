@@ -134,41 +134,76 @@ describe('Phase 1 — Authentication, Security & Profile Isolation', () => {
     expect(profB.body.stats.connectedAccountsCount).toBe(1);
   });
 
-  it('completes password reset and invalidates previous refresh sessions', async () => {
+  it('recovers password via personal passkey or admin recovery password and invalidates sessions', async () => {
     const agent = request.agent(app);
-    await agent.post('/api/auth/register').send({
+    const regRes = await agent.post('/api/auth/register').send({
       displayName: 'Reset User',
       email: 'reset@example.com',
       password: 'OldPassword123!',
     });
+    expect(regRes.status).toBe(201);
+    const csrf = extractCookieValue(regRes.headers['set-cookie'], 'drivelens_csrf')!;
 
-    await agent.post('/api/auth/forgot-password').send({ email: 'reset@example.com' });
+    // Generate personal passkey while authenticated
+    const passkeyRes = await agent
+      .post('/api/security/passkey/generate')
+      .set('X-CSRF-Token', csrf)
+      .send({});
+    expect(passkeyRes.status).toBe(200);
+    const passkey = passkeyRes.body.recoveryCode as string;
+    expect(passkey).toMatch(/^MNT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
 
-    // Simulate setting a known reset token in test
-    const user = await User.findOne({ email: 'reset@example.com' });
-    expect(user?.resetPasswordTokenHash).toBeTruthy();
-
-    const { hashToken } = await import('../src/utils/crypto.js');
-    const rawToken = 'known_test_reset_token_123456';
-    user!.resetPasswordTokenHash = hashToken(rawToken);
-    user!.resetPasswordExpiresAt = new Date(Date.now() + 3600_000);
-    await user!.save();
-
-    const resetRes = await agent.post('/api/auth/reset-password').send({
-      token: rawToken,
-      password: 'NewPassword456!',
+    // Wrong passkey should be rejected
+    const badPasskeyRes = await agent.post('/api/auth/recover-password').send({
+      mode: 'passkey',
+      email: 'reset@example.com',
+      passkey: 'MNT-WRONG-0000',
+      newPassword: 'NewPassword456!',
     });
-    expect(resetRes.status).toBe(200);
+    expect(badPasskeyRes.status).toBe(403);
 
-    // Old refresh token should now be rejected
+    // Valid passkey resets password and revokes previous refresh tokens
+    const recoverRes = await agent.post('/api/auth/recover-password').send({
+      mode: 'passkey',
+      email: 'reset@example.com',
+      passkey,
+      newPassword: 'NewPassword456!',
+    });
+    expect(recoverRes.status).toBe(200);
+
     const refreshAfterReset = await agent.post('/api/auth/refresh');
     expect(refreshAfterReset.status).toBe(401);
 
-    // New password works
     const loginRes = await agent.post('/api/auth/login').send({
       email: 'reset@example.com',
       password: 'NewPassword456!',
     });
     expect(loginRes.status).toBe(200);
+
+    // Admin shared recovery password works for users who ask admin
+    const { env } = await import('../src/config/env.js');
+    env.ADMIN_RECOVERY_PASSWORD = 'SharedAdminRecoveryPass#2026';
+
+    const wrongAdminRes = await agent.post('/api/auth/recover-password').send({
+      mode: 'admin_recovery',
+      email: 'reset@example.com',
+      adminPassword: 'WrongAdminPassword',
+      newPassword: 'AdminResetPass789!',
+    });
+    expect(wrongAdminRes.status).toBe(403);
+
+    const adminRecoverRes = await agent.post('/api/auth/recover-password').send({
+      mode: 'admin_recovery',
+      email: 'reset@example.com',
+      adminPassword: 'SharedAdminRecoveryPass#2026',
+      newPassword: 'AdminResetPass789!',
+    });
+    expect(adminRecoverRes.status).toBe(200);
+
+    const loginAfterAdminRes = await agent.post('/api/auth/login').send({
+      email: 'reset@example.com',
+      password: 'AdminResetPass789!',
+    });
+    expect(loginAfterAdminRes.status).toBe(200);
   });
 });

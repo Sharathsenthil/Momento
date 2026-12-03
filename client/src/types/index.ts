@@ -22,6 +22,7 @@ export interface UserProfile {
     hasRecoveryCode: boolean;
     lockedUntil: string | null;
   };
+  hasPasskey?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -121,6 +122,7 @@ export interface CollaborativeSpace {
   ownerId: string;
   myRole: SpaceRole;
   sharedFolderCount: number;
+  sharedFolders?: SharedFolderSummary[];
   sentInvites?: { id: string; invitedEmail: string; role: 'contributor' | 'viewer' }[];
   members: SpaceMember[];
   createdAt: string;
@@ -144,8 +146,11 @@ export interface SharedFolderSummary {
   imageCount: number;
   videoCount: number;
   syncStatus: string;
+  syncEnabled?: boolean;
   lastSyncedAt?: string;
   ownerName: string;
+  ownerEmail?: string;
+  googleAccountEmail?: string;
   isMine: boolean;
   spaceId: string;
   spaceName: string;

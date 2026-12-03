@@ -18,6 +18,7 @@ export function AppLockSettingsCard({ resetSuccessNotice }: { resetSuccessNotice
   const queryClient = useQueryClient();
 
   const isEnabled = Boolean(user?.appLock?.enabled);
+  const hasPasskey = Boolean(user?.hasPasskey || user?.appLock?.hasRecoveryCode);
   const currentPinLength = user?.appLock?.pinLength === 6 ? 6 : 4;
   const currentTiming = user?.appLock?.autoLockSeconds ?? 60;
 
@@ -104,19 +105,19 @@ export function AppLockSettingsCard({ resetSuccessNotice }: { resetSuccessNotice
 
   const regenerateKeyMutation = useMutation({
     mutationFn: () =>
-      apiFetch<{ user: UserProfile; recoveryCode: string }>('/api/security/pin/recovery-code', {
+      apiFetch<{ user: UserProfile; recoveryCode: string }>('/api/security/passkey/generate', {
         method: 'POST',
-        body: JSON.stringify({ currentPin }),
+        body: JSON.stringify(isEnabled ? { currentPin } : {}),
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       setRecoveryCode(res.recoveryCode);
       setCopiedKey(false);
-      setStatusMsg('New recovery key generated. Save it safely.');
+      setStatusMsg('New personal passkey generated. Save it safely.');
       resetForm();
     },
     onError: (err) => {
-      setErrorMsg(err instanceof ApiError ? err.message : 'Failed to regenerate recovery key');
+      setErrorMsg(err instanceof ApiError ? err.message : 'Failed to generate passkey');
     },
   });
 
@@ -171,11 +172,11 @@ export function AppLockSettingsCard({ resetSuccessNotice }: { resetSuccessNotice
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
               <KeyRound className="h-4 w-4 shrink-0" />
-              <span>Save Your One-Time Recovery Key</span>
+              <span>Save Your Personal Passkey</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              If you forget your PIN, use this key (or re-verify your Momento account login) to
-              unlock the app. It is shown only once.
+              If you ever forget your login password or app PIN, use this passkey (or ask Admin for
+              recovery). It is shown only once.
             </p>
             <div className="flex items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 font-mono text-sm font-semibold tracking-wider">
               <span>{recoveryCode}</span>
@@ -196,19 +197,34 @@ export function AppLockSettingsCard({ resetSuccessNotice }: { resetSuccessNotice
         )}
 
         {action === 'none' && !isEnabled && (
-          <Button
-            type="button"
-            onClick={() => {
-              setStatusMsg(null);
-              setErrorMsg(null);
-              setPinLength(4);
-              setAutoLockSeconds(60);
-              setAction('setup');
-            }}
-          >
-            <Lock className="h-4 w-4" />
-            Enable PIN Lock
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              onClick={() => {
+                setStatusMsg(null);
+                setErrorMsg(null);
+                setPinLength(4);
+                setAutoLockSeconds(60);
+                setAction('setup');
+              }}
+            >
+              <Lock className="h-4 w-4" />
+              Enable PIN Lock
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={regenerateKeyMutation.isPending}
+              onClick={() => {
+                setStatusMsg(null);
+                setErrorMsg(null);
+                regenerateKeyMutation.mutate();
+              }}
+            >
+              <KeyRound className="h-4 w-4" />
+              {hasPasskey ? 'Regenerate Passkey' : 'Generate Passkey'}
+            </Button>
+          </div>
         )}
 
         {action === 'none' && isEnabled && (
@@ -259,7 +275,7 @@ export function AppLockSettingsCard({ resetSuccessNotice }: { resetSuccessNotice
                 }}
               >
                 <KeyRound className="h-3.5 w-3.5" />
-                New Recovery Key
+                New Passkey
               </Button>
               <Button
                 type="button"
@@ -399,7 +415,7 @@ export function AppLockSettingsCard({ resetSuccessNotice }: { resetSuccessNotice
             <div className="text-sm font-medium">
               {action === 'disable'
                 ? 'Confirm Current PIN to Turn Off Lock'
-                : 'Confirm Current PIN for New Recovery Key'}
+                : 'Confirm Current PIN for New Passkey'}
             </div>
             <Input
               type="password"

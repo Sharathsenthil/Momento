@@ -1,18 +1,22 @@
-import crypto from 'crypto';
 import { Router, type Request } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AppError, authRateLimiter } from '../middleware/security.js';
 import { User, type IUser } from '../models/User.js';
 import { recordAuditLog } from '../utils/audit.js';
+import {
+  generateFormattedPasskey,
+  normalizePasskeyInput,
+  verifyAdminRecoveryPassword,
+} from '../utils/crypto.js';
 
 const router = Router();
 
 const ALLOWED_LOCK_SECONDS = [0, 30, 60, 300, 900] as const;
 const MAX_FAILED_PIN_ATTEMPTS = 5;
 const PIN_LOCKOUT_MS = 30 * 1000;
-const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const pinSchema = z.string().regex(/^(?:\d{4}|\d{6})$/, 'PIN must be 4 or 6 digits');
 
@@ -41,44 +45,22 @@ const disablePinSchema = z.object({
   currentPin: pinSchema,
 });
 
-const regenerateRecoverySchema = z.object({
-  currentPin: pinSchema,
+const passkeyGenerateSchema = z.object({
+  currentPin: pinSchema.optional(),
 });
 
 const recoverPinSchema = z.discriminatedUnion('mode', [
   z.object({
-    mode: z.literal('recovery_code'),
-    recoveryCode: z.string().trim().min(6, 'Recovery key is required').max(32),
+    mode: z.literal('passkey'),
+    passkey: z.string().trim().min(6, 'Passkey is required').max(32),
     newPin: pinSchema.optional(),
   }),
   z.object({
-    mode: z.literal('password'),
-    password: z.string().min(1, 'Account password is required').max(128),
+    mode: z.literal('admin_recovery'),
+    adminPassword: z.string().min(1, 'Admin recovery password is required').max(128),
     newPin: pinSchema.optional(),
   }),
 ]);
-
-function generateFormattedRecoveryCode(): { displayCode: string; normalizedCode: string } {
-  const bytes = crypto.randomBytes(8);
-  let chars = '';
-  for (let i = 0; i < 8; i += 1) {
-    chars += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
-  }
-  const part1 = chars.slice(0, 4);
-  const part2 = chars.slice(4, 8);
-  return {
-    displayCode: `MNT-${part1}-${part2}`,
-    normalizedCode: `MNT${part1}${part2}`,
-  };
-}
-
-function normalizeRecoveryInput(raw: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-  if (cleaned.length === 8 && !cleaned.startsWith('MNT')) {
-    return `MNT${cleaned}`;
-  }
-  return cleaned;
-}
 
 async function verifyUserPinOrThrow(user: IUser, pin: string, req: Request): Promise<void> {
   if (!user.appLock?.enabled || !user.appLock.pinHash) {
@@ -152,9 +134,10 @@ router.post('/pin/setup', async (req, res, next) => {
     }
 
     const pinHash = await bcrypt.hash(data.pin, 12);
-    const { displayCode, normalizedCode } = generateFormattedRecoveryCode();
-    const recoveryCodeHash = await bcrypt.hash(normalizedCode, 10);
+    const { displayCode, normalizedCode } = generateFormattedPasskey();
+    const passkeyHash = await bcrypt.hash(normalizedCode, 10);
 
+    user.passkeyHash = passkeyHash;
     user.appLock = {
       enabled: true,
       pinHash,
@@ -163,7 +146,7 @@ router.post('/pin/setup', async (req, res, next) => {
         data.autoLockSeconds !== undefined
           ? data.autoLockSeconds
           : (user.appLock?.autoLockSeconds ?? 60),
-      recoveryCodeHash,
+      recoveryCodeHash: passkeyHash,
       failedAttempts: 0,
       lockedUntil: undefined,
     };
@@ -239,7 +222,6 @@ router.post('/pin/disable', async (req, res, next) => {
 
     user.appLock.enabled = false;
     user.appLock.pinHash = undefined;
-    user.appLock.recoveryCodeHash = undefined;
     user.appLock.failedAttempts = 0;
     user.appLock.lockedUntil = undefined;
     await user.save();
@@ -251,21 +233,34 @@ router.post('/pin/disable', async (req, res, next) => {
   }
 });
 
-router.post('/pin/recovery-code', async (req, res, next) => {
+router.post('/passkey/generate', async (req, res, next) => {
   try {
-    const data = regenerateRecoverySchema.parse(req.body);
+    const data = passkeyGenerateSchema.parse(req.body ?? {});
     const user = await User.findById(req.user!.id);
     if (!user) {
       throw new AppError(404, 'NOT_FOUND', 'User not found');
     }
 
-    await verifyUserPinOrThrow(user, data.currentPin, req);
+    if (user.appLock?.enabled) {
+      if (!data.currentPin) {
+        throw new AppError(
+          400,
+          'CURRENT_PIN_REQUIRED',
+          'Enter your current PIN to regenerate your passkey',
+        );
+      }
+      await verifyUserPinOrThrow(user, data.currentPin, req);
+    }
 
-    const { displayCode, normalizedCode } = generateFormattedRecoveryCode();
-    user.appLock.recoveryCodeHash = await bcrypt.hash(normalizedCode, 10);
+    const { displayCode, normalizedCode } = generateFormattedPasskey();
+    const hash = await bcrypt.hash(normalizedCode, 10);
+    user.passkeyHash = hash;
+    if (user.appLock) {
+      user.appLock.recoveryCodeHash = hash;
+    }
     await user.save();
 
-    await recordAuditLog({ userId: String(user._id), action: 'APP_LOCK_RECOVERY_REGENERATED', req });
+    await recordAuditLog({ userId: String(user._id), action: 'PASSKEY_GENERATED', req });
     res.json({
       user: user.toSafeProfile(),
       recoveryCode: displayCode,
@@ -283,41 +278,46 @@ router.post('/pin/recover', authRateLimiter, async (req, res, next) => {
       throw new AppError(404, 'NOT_FOUND', 'User not found');
     }
 
-    if (data.mode === 'recovery_code') {
-      if (!user.appLock?.recoveryCodeHash) {
-        throw new AppError(400, 'NO_RECOVERY_CODE', 'No recovery key is configured for this account');
-      }
-      const normalized = normalizeRecoveryInput(data.recoveryCode);
-      const matches = await bcrypt.compare(normalized, user.appLock.recoveryCodeHash);
-      if (!matches) {
-        throw new AppError(403, 'INVALID_RECOVERY_CODE', 'Recovery key is incorrect');
-      }
-    } else {
-      if (!user.passwordHash) {
+    if (data.mode === 'passkey') {
+      const hash = user.passkeyHash || user.appLock?.recoveryCodeHash;
+      if (!hash) {
         throw new AppError(
-          400,
-          'NO_LOCAL_PASSWORD',
-          'This account uses Google Sign-In. Verify with Google to reset your PIN.',
+          403,
+          'NO_PASSKEY',
+          'No passkey is configured for this account. Ask admin for recovery.',
         );
       }
-      const matches = await bcrypt.compare(data.password, user.passwordHash);
+      const normalized = normalizePasskeyInput(data.passkey);
+      const matches = await bcrypt.compare(normalized, hash);
       if (!matches) {
-        throw new AppError(403, 'INVALID_PASSWORD', 'Account password is incorrect');
+        throw new AppError(403, 'INVALID_PASSKEY', 'Passkey is incorrect');
+      }
+    } else {
+      if (!env.ADMIN_RECOVERY_PASSWORD.trim()) {
+        throw new AppError(
+          503,
+          'ADMIN_RECOVERY_NOT_CONFIGURED',
+          'Admin recovery password is not configured on the server yet.',
+        );
+      }
+      if (!verifyAdminRecoveryPassword(data.adminPassword)) {
+        throw new AppError(403, 'INVALID_ADMIN_PASSWORD', 'Admin recovery password is incorrect');
       }
     }
 
     let nextRecoveryCode: string | undefined;
     if (data.newPin) {
-      const { displayCode, normalizedCode } = generateFormattedRecoveryCode();
+      const { displayCode, normalizedCode } = generateFormattedPasskey();
+      const nextHash = await bcrypt.hash(normalizedCode, 10);
+      user.passkeyHash = nextHash;
       user.appLock.enabled = true;
       user.appLock.pinHash = await bcrypt.hash(data.newPin, 12);
       user.appLock.pinLength = data.newPin.length === 6 ? 6 : 4;
-      user.appLock.recoveryCodeHash = await bcrypt.hash(normalizedCode, 10);
+      user.appLock.recoveryCodeHash = nextHash;
       nextRecoveryCode = displayCode;
     } else {
       user.appLock.enabled = false;
       user.appLock.pinHash = undefined;
-      user.appLock.recoveryCodeHash = undefined;
     }
 
     user.appLock.failedAttempts = 0;
@@ -327,9 +327,7 @@ router.post('/pin/recover', authRateLimiter, async (req, res, next) => {
     await recordAuditLog({
       userId: String(user._id),
       action:
-        data.mode === 'recovery_code'
-          ? 'APP_LOCK_RECOVERED_BY_KEY'
-          : 'APP_LOCK_RECOVERED_BY_PASSWORD',
+        data.mode === 'passkey' ? 'APP_LOCK_RECOVERED_BY_PASSKEY' : 'APP_LOCK_RECOVERED_BY_ADMIN',
       req,
     });
 

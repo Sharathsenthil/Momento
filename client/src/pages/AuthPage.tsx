@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Loader2, Lock, Mail, User } from 'lucide-react';
+import { KeyRound, Loader2, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useTheme } from '@/context/ThemeContext';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
+import { cn } from '@/lib/utils';
 
-type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
+type AuthMode = 'login' | 'register' | 'forgot';
 
 export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) {
   const [searchParams] = useSearchParams();
@@ -16,14 +17,15 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
   const { resolvedTheme } = useTheme();
   const { loginMutation, registerMutation } = useAuth();
 
-  const urlToken = searchParams.get('token') || '';
   const urlError = searchParams.get('error');
 
-  const [mode, setMode] = useState<AuthMode>(urlToken ? 'reset' : initialMode);
+  const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [recoveryMethod, setRecoveryMethod] = useState<'passkey' | 'admin_recovery'>('passkey');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [resetToken, setResetToken] = useState(urlToken);
+  const [passkey, setPasskey] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(
     urlError === 'google_not_configured'
@@ -48,20 +50,29 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
         navigate('/');
       } else if (mode === 'forgot') {
         setBusy(true);
-        const res = await apiFetch<{ message: string }>('/api/auth/forgot-password', {
+        const res = await apiFetch<{ message: string }>('/api/auth/recover-password', {
           method: 'POST',
-          body: JSON.stringify({ email }),
-        });
-        setFeedback(res.message);
-      } else if (mode === 'reset') {
-        setBusy(true);
-        const res = await apiFetch<{ message: string }>('/api/auth/reset-password', {
-          method: 'POST',
-          body: JSON.stringify({ token: resetToken, password }),
+          body: JSON.stringify(
+            recoveryMethod === 'passkey'
+              ? {
+                  mode: 'passkey',
+                  email,
+                  passkey: passkey.trim(),
+                  newPassword: password,
+                }
+              : {
+                  mode: 'admin_recovery',
+                  email,
+                  adminPassword,
+                  newPassword: password,
+                },
+          ),
         });
         setFeedback(res.message);
         setMode('login');
         setPassword('');
+        setPasskey('');
+        setAdminPassword('');
       }
     } catch (err) {
       if (err instanceof ApiError) {
@@ -89,8 +100,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
           <CardDescription>
             {mode === 'login' && 'Every moment, one place. Sign in to your private memories library'}
             {mode === 'register' && 'Create an independent Momento profile'}
-            {mode === 'forgot' && 'Request a password reset link'}
-            {mode === 'reset' && 'Set a new password for your account'}
+            {mode === 'forgot' && 'Reset password using your Passkey or Admin Recovery'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -140,44 +150,103 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
               </div>
             )}
 
-            {mode === 'reset' && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Reset Token</label>
-                <Input
-                  placeholder="Paste reset token"
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                  required
-                />
+            {mode === 'forgot' && (
+              <div className="space-y-3">
+                <div className="inline-flex w-full rounded-xl border bg-muted/40 p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecoveryMethod('passkey');
+                      setErrorMsg(null);
+                    }}
+                    className={cn(
+                      'flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition-colors',
+                      recoveryMethod === 'passkey'
+                        ? 'bg-background shadow-xs text-foreground'
+                        : 'text-muted-foreground',
+                    )}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Passkey
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecoveryMethod('admin_recovery');
+                      setErrorMsg(null);
+                    }}
+                    className={cn(
+                      'flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition-colors',
+                      recoveryMethod === 'admin_recovery'
+                        ? 'bg-background shadow-xs text-foreground'
+                        : 'text-muted-foreground',
+                    )}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Ask Admin
+                  </button>
+                </div>
+
+                {recoveryMethod === 'passkey' ? (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Personal Passkey
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        className="pl-9 font-mono uppercase"
+                        placeholder="MNT-XXXX-XXXX"
+                        value={passkey}
+                        onChange={(e) => setPasskey(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Admin Recovery Password
+                    </label>
+                    <div className="relative">
+                      <ShieldCheck className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        type="password"
+                        className="pl-9"
+                        placeholder="Shared recovery password from admin"
+                        value={adminPassword}
+                        onChange={(e) => setAdminPassword(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
-            {(mode === 'login' || mode === 'register' || mode === 'reset') && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">
-                  {mode === 'reset' ? 'New Password' : 'Password'}
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    type="password"
-                    className="pl-9"
-                    placeholder="Minimum 8 characters"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    minLength={mode === 'login' ? 1 : 8}
-                  />
-                </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                {mode === 'forgot' ? 'New Password' : 'Password'}
+              </label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  type="password"
+                  className="pl-9"
+                  placeholder="Minimum 8 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  minLength={mode === 'login' ? 1 : 8}
+                />
               </div>
-            )}
+            </div>
 
             <Button type="submit" className="w-full" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {mode === 'login' && 'Sign In'}
               {mode === 'register' && 'Create Profile'}
-              {mode === 'forgot' && 'Send Reset Link'}
-              {mode === 'reset' && 'Reset Password'}
+              {mode === 'forgot' && 'Reset Password'}
             </Button>
           </form>
 

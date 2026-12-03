@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/security.js';
 import { Album } from '../models/Album.js';
+import { GoogleAccount } from '../models/GoogleAccount.js';
 import { LinkedFolder } from '../models/LinkedFolder.js';
 import { Space } from '../models/Space.js';
 import { SpaceInvite } from '../models/SpaceInvite.js';
@@ -52,14 +53,19 @@ router.get('/', async (req, res, next) => {
     const inviteSpaceIds = pendingInvites.map((i) => i.spaceId);
     const inviterIds = pendingInvites.map((i) => String(i.invitedByUserId));
 
-    const [users, folderCounts, inviteSpaces, ownerSentInvites] = await Promise.all([
-      User.find({ _id: { $in: Array.from(new Set([...allMemberIds, ...inviterIds])) } })
+    const sharedFoldersDocs = await LinkedFolder.find({ spaceId: { $in: spaceIds } })
+      .sort({ linkedAt: -1 })
+      .lean();
+    const folderOwnerIds = sharedFoldersDocs.map((f) => String(f.userId));
+    const folderGaIds = Array.from(new Set(sharedFoldersDocs.map((f) => f.googleAccountId)));
+
+    const [users, sharedGas, inviteSpaces, ownerSentInvites] = await Promise.all([
+      User.find({
+        _id: { $in: Array.from(new Set([...allMemberIds, ...inviterIds, ...folderOwnerIds])) },
+      })
         .select('_id displayName email avatarUrl')
         .lean(),
-      LinkedFolder.aggregate([
-        { $match: { spaceId: { $in: spaceIds } } },
-        { $group: { _id: '$spaceId', count: { $sum: 1 } } },
-      ]),
+      GoogleAccount.find({ _id: { $in: folderGaIds } }).select('_id email').lean(),
       Space.find({ _id: { $in: inviteSpaceIds } }).select('_id name description').lean(),
       SpaceInvite.find({
         spaceId: { $in: spaces.filter((s) => String(s.ownerId) === req.user!.id).map((s) => s._id) },
@@ -70,12 +76,48 @@ router.get('/', async (req, res, next) => {
     ]);
 
     const userMap = new Map(users.map((u) => [String(u._id), u]));
-    const folderCountMap = new Map(
-      (folderCounts as { _id: mongoose.Types.ObjectId; count: number }[]).map((c) => [
-        String(c._id),
-        c.count,
-      ]),
-    );
+    const gaEmailMap = new Map(sharedGas.map((g) => [String(g._id), g.email]));
+    const spaceNameMap = new Map(spaces.map((s) => [String(s._id), s.name]));
+    const sharedFoldersBySpace = new Map<
+      string,
+      {
+        id: string;
+        displayLabel: string;
+        driveFolderName: string;
+        imageCount: number;
+        videoCount: number;
+        syncStatus: string;
+        lastSyncedAt?: Date;
+        ownerName: string;
+        ownerEmail: string;
+        googleAccountEmail: string;
+        isMine: boolean;
+        spaceId: string;
+        spaceName: string;
+      }[]
+    >();
+    for (const f of sharedFoldersDocs) {
+      const k = String(f.spaceId);
+      const owner = userMap.get(String(f.userId));
+      const list = sharedFoldersBySpace.get(k) || [];
+      list.push({
+        id: String(f._id),
+        displayLabel: f.displayLabel,
+        driveFolderName: f.driveFolderName,
+        imageCount: f.imageCount,
+        videoCount: f.videoCount,
+        syncStatus: f.syncStatus,
+        lastSyncedAt: f.lastSyncedAt,
+        ownerName: owner?.displayName || 'Collaborator',
+        ownerEmail: owner?.email || '',
+        googleAccountEmail: gaEmailMap.get(String(f.googleAccountId)) || '',
+        isMine: String(f.userId) === req.user!.id,
+        spaceId: k,
+        spaceName: spaceNameMap.get(k) || 'Shared Space',
+      });
+      sharedFoldersBySpace.set(k, list);
+    }
+
     const inviteSpaceMap = new Map(inviteSpaces.map((s) => [String(s._id), s]));
     const sentInvitesBySpace = new Map<string, { id: string; invitedEmail: string; role: string }[]>();
     for (const inv of ownerSentInvites) {
@@ -88,13 +130,15 @@ router.get('/', async (req, res, next) => {
     res.json({
       spaces: spaces.map((s) => {
         const me = s.members.find((m) => String(m.userId) === req.user!.id);
+        const spFolders = sharedFoldersBySpace.get(String(s._id)) ?? [];
         return {
           id: String(s._id),
           name: s.name,
           description: s.description,
           ownerId: String(s.ownerId),
           myRole: me?.role || 'viewer',
-          sharedFolderCount: folderCountMap.get(String(s._id)) ?? 0,
+          sharedFolderCount: spFolders.length,
+          sharedFolders: spFolders,
           sentInvites: sentInvitesBySpace.get(String(s._id)) ?? [],
           members: s.members.map((m) => {
             const u = userMap.get(String(m.userId));

@@ -20,6 +20,7 @@ const envSchema = z.object({
     .string()
     .regex(/^[0-9a-fA-F]{64}$/, 'TOKEN_ENCRYPTION_KEY must be 64 hex characters (32 bytes)')
     .default('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'),
+  ADMIN_RECOVERY_PASSWORD: z.string().default(''),
   GOOGLE_CLIENT_ID: z.string().default(''),
   GOOGLE_CLIENT_SECRET: z.string().default(''),
   GOOGLE_AUTH_REDIRECT_URI: z

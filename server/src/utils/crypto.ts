@@ -39,3 +39,37 @@ export function hashToken(token: string): string {
 export function generateRandomToken(byteLength = 32): string {
   return crypto.randomBytes(byteLength).toString('hex');
 }
+
+const PASSKEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function generateFormattedPasskey(): { displayCode: string; normalizedCode: string } {
+  const bytes = crypto.randomBytes(8);
+  let chars = '';
+  for (let i = 0; i < 8; i += 1) {
+    chars += PASSKEY_ALPHABET[bytes[i] % PASSKEY_ALPHABET.length];
+  }
+  const part1 = chars.slice(0, 4);
+  const part2 = chars.slice(4, 8);
+  return {
+    displayCode: `MNT-${part1}-${part2}`,
+    normalizedCode: `MNT${part1}${part2}`,
+  };
+}
+
+export function normalizePasskeyInput(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  if (cleaned.length === 8 && !cleaned.startsWith('MNT')) {
+    return `MNT${cleaned}`;
+  }
+  return cleaned;
+}
+
+export function verifyAdminRecoveryPassword(candidate: string): boolean {
+  const configured = env.ADMIN_RECOVERY_PASSWORD.trim();
+  if (!configured) {
+    return false;
+  }
+  const expectedHash = crypto.createHash('sha256').update(configured).digest();
+  const candidateHash = crypto.createHash('sha256').update(candidate.trim()).digest();
+  return crypto.timingSafeEqual(expectedHash, candidateHash);
+}

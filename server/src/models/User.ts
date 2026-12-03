@@ -27,6 +27,7 @@ export interface IUser extends Document {
     failedAttempts: number;
     lockedUntil?: Date;
   };
+  passkeyHash?: string;
   refreshTokenHashes: string[];
   resetPasswordTokenHash?: string;
   resetPasswordExpiresAt?: Date;
@@ -53,6 +54,7 @@ export interface IUser extends Document {
       hasRecoveryCode: boolean;
       lockedUntil: Date | null;
     };
+    hasPasskey: boolean;
     createdAt: Date;
     updatedAt: Date;
   };
@@ -94,6 +96,7 @@ const userSchema = new Schema<IUser>(
       failedAttempts: { type: Number, default: 0 },
       lockedUntil: { type: Date },
     },
+    passkeyHash: { type: String },
     refreshTokenHashes: { type: [String], default: [] },
     resetPasswordTokenHash: { type: String },
     resetPasswordExpiresAt: { type: Date },
@@ -114,9 +117,10 @@ userSchema.methods.toSafeProfile = function toSafeProfile() {
       enabled: this.appLock?.enabled ?? false,
       pinLength: (this.appLock?.pinLength === 6 ? 6 : 4) as 4 | 6,
       autoLockSeconds: this.appLock?.autoLockSeconds ?? 60,
-      hasRecoveryCode: Boolean(this.appLock?.recoveryCodeHash),
+      hasRecoveryCode: Boolean(this.passkeyHash || this.appLock?.recoveryCodeHash),
       lockedUntil: this.appLock?.lockedUntil ?? null,
     },
+    hasPasskey: Boolean(this.passkeyHash || this.appLock?.recoveryCodeHash),
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };
