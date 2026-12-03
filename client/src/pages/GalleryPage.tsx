@@ -63,6 +63,7 @@ export function GalleryPage({
   }));
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const [pendingJump, setPendingJump] = useState<{ year: number; month?: number } | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [albumMenuOpen, setAlbumMenuOpen] = useState(false);
@@ -287,6 +288,21 @@ export function GalleryPage({
       setViewerIndex(allItems.length - 1);
     }
   }, [viewerIndex, allItems.length]);
+
+  useEffect(() => {
+    setPendingJump(null);
+  }, [activeSpaceId, routeFolderId, filters.sort, isSearchActive]);
+
+  // Automatically fetch subsequent pages until a pending Jump To target is loaded in All Photos
+  useEffect(() => {
+    if (!pendingJump || pendingJump.year === 0) return;
+    if (mediaQuery.isFetchingNextPage) return;
+    if (mediaQuery.hasNextPage) {
+      void mediaQuery.fetchNextPage();
+    } else {
+      setPendingJump(null);
+    }
+  }, [pendingJump, mediaQuery.hasNextPage, mediaQuery.isFetchingNextPage, mediaQuery.fetchNextPage]);
   const timelineNav = mediaQuery.data?.pages[0]?.timelineNav;
   const totalCount = mediaQuery.data?.pages[0]?.pagination.total ?? 0;
 
@@ -711,12 +727,9 @@ export function GalleryPage({
           onSelectMedia={(idx) => setViewerIndex(idx)}
           onToggleSelect={toggleSelectItem}
           onToggleDaySelect={toggleDayItems}
-          onJumpToYearMonth={(yr, mo) =>
-            setFilters((prev) => ({
-              ...prev,
-              year: String(yr),
-              month: mo ? String(mo) : '',
-            }))
+          pendingJump={pendingJump}
+          onStartJump={(yr, mo) =>
+            setPendingJump(yr > 0 ? { year: yr, month: mo } : null)
           }
         />
       )}

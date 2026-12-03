@@ -139,7 +139,8 @@ export function TimelineGallery({
   onSelectMedia,
   onToggleSelect,
   onToggleDaySelect,
-  onJumpToYearMonth,
+  pendingJump,
+  onStartJump,
 }: {
   items: MediaFileItem[];
   timelineNav?: TimelineNavYear[];
@@ -151,7 +152,8 @@ export function TimelineGallery({
   onSelectMedia: (index: number) => void;
   onToggleSelect?: (mediaId: string) => void;
   onToggleDaySelect?: (mediaIds: string[]) => void;
-  onJumpToYearMonth?: (year: number, month?: number) => void;
+  pendingJump?: { year: number; month?: number } | null;
+  onStartJump?: (year: number, month?: number) => void;
 }) {
   const gridWrapRef = useRef<HTMLDivElement | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
@@ -243,10 +245,24 @@ export function TimelineGallery({
     const idx = anchorIndexMap.get(key);
     if (idx !== undefined) {
       virtualizer.scrollToIndex(idx, { align: 'start', behavior: 'smooth' });
-    } else if (onJumpToYearMonth) {
-      onJumpToYearMonth(year, month);
+      onStartJump?.(0, undefined);
+    } else if (onStartJump) {
+      onStartJump(year, month);
     }
   };
+
+  // Complete a pending scroll jump as soon as the target year/month page finishes loading
+  useEffect(() => {
+    if (!pendingJump || pendingJump.year === 0) return;
+    const key = pendingJump.month
+      ? `ym-${pendingJump.year}-${pendingJump.month}`
+      : `y-${pendingJump.year}`;
+    const idx = anchorIndexMap.get(key);
+    if (idx !== undefined) {
+      virtualizer.scrollToIndex(idx, { align: 'start', behavior: 'smooth' });
+      onStartJump?.(0, undefined);
+    }
+  }, [pendingJump, anchorIndexMap, virtualizer, onStartJump]);
 
   return (
     <div className="space-y-4">
@@ -411,8 +427,11 @@ export function TimelineGallery({
         {/* Sticky Year/Month Timeline Scrubber */}
         {timelineNav && timelineNav.length > 0 && (
           <aside className="hidden xl:flex flex-col w-44 shrink-0 sticky top-20 max-h-[calc(100vh-6rem)] border-l pl-3">
-            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider pb-2.5 pr-2 shrink-0">
-              Jump to
+            <div className="flex items-center justify-between gap-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider pb-2.5 pr-2 shrink-0">
+              <span>Jump to</span>
+              {pendingJump && pendingJump.year > 0 && (
+                <Loader2 className="h-3 w-3 animate-spin text-primary" aria-label="Jumping to date" />
+              )}
             </div>
             <div className="overflow-y-auto thin-scrollbar pr-1.5 space-y-2.5">
               {timelineNav.map((yr) => {
