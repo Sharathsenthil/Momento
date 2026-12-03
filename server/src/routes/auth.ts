@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { google } from 'googleapis';
 import { z } from 'zod';
@@ -17,9 +16,11 @@ import {
 import { AppError, authRateLimiter } from '../middleware/security.js';
 import {
   generateRandomToken,
+  hashSecret,
   hashToken,
   normalizePasskeyInput,
   verifyAdminRecoveryPassword,
+  verifySecret,
 } from '../utils/crypto.js';
 import { recordAuditLog } from '../utils/audit.js';
 
@@ -80,7 +81,7 @@ router.post('/register', authRateLimiter, async (req, res, next) => {
       throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
     }
 
-    const passwordHash = await bcrypt.hash(data.password, 12);
+    const passwordHash = await hashSecret(data.password);
     const user = await User.create({
       displayName: data.displayName,
       email: normalizedEmail,
@@ -89,7 +90,7 @@ router.post('/register', authRateLimiter, async (req, res, next) => {
     });
 
     await issueSession(user, res);
-    await recordAuditLog({ userId: String(user._id), action: 'USER_REGISTERED', req });
+    void recordAuditLog({ userId: String(user._id), action: 'USER_REGISTERED', req });
 
     res.status(201).json({ user: user.toSafeProfile() });
   } catch (err) {
@@ -107,13 +108,17 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
-    const matches = await bcrypt.compare(data.password, user.passwordHash);
+    const { matches, needsRehash } = await verifySecret(data.password, user.passwordHash);
     if (!matches) {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
+    if (needsRehash) {
+      user.passwordHash = await hashSecret(data.password);
+    }
+
     await issueSession(user, res);
-    await recordAuditLog({ userId: String(user._id), action: 'USER_LOGIN', req });
+    void recordAuditLog({ userId: String(user._id), action: 'USER_LOGIN', req });
 
     res.json({ user: user.toSafeProfile() });
   } catch (err) {
@@ -222,20 +227,20 @@ router.post('/recover-password', authRateLimiter, async (req, res, next) => {
           'No passkey is set for this account. Ask admin for recovery.',
         );
       }
-      const matches = await bcrypt.compare(normalizePasskeyInput(data.passkey), hash);
+      const { matches } = await verifySecret(normalizePasskeyInput(data.passkey), hash);
       if (!matches) {
         throw new AppError(403, 'INVALID_PASSKEY', 'Email or passkey is incorrect');
       }
     }
 
-    user.passwordHash = await bcrypt.hash(data.newPassword, 12);
+    user.passwordHash = await hashSecret(data.newPassword);
     if (!user.authProviders.includes('local')) {
       user.authProviders.push('local');
     }
     user.refreshTokenHashes = [];
     await user.save();
 
-    await recordAuditLog({
+    void recordAuditLog({
       userId: String(user._id),
       action:
         data.mode === 'passkey'

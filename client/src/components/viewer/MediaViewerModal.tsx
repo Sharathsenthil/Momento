@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft,
@@ -359,42 +360,55 @@ export function MediaViewerModal({
     touchRef.current.mode = 'none';
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 bg-black text-white flex flex-col">
-      {/* Top Overlay Header (iOS Photos style) */}
+      {/* Top Overlay Header (iOS Photos style on phone, filename + date + controls on tablet/PC) */}
       <div
-        style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}
-        className="pointer-events-none fixed top-0 inset-x-0 z-30 px-3 sm:px-5"
+        style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+        className="pointer-events-none fixed top-0 inset-x-0 z-30 px-3 sm:px-5 lg:px-6"
       >
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => (showInfo ? setShowInfo(false) : onClose())}
-            aria-label="Back to gallery"
-            className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-3 min-w-0 justify-start">
+            <button
+              type="button"
+              onClick={() => (showInfo ? setShowInfo(false) : onClose())}
+              aria-label="Back to gallery"
+              className="pointer-events-auto flex h-10 w-10 md:h-11 md:w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all"
+            >
+              <ChevronLeft className="h-5 w-5 md:h-6 md:w-6" />
+            </button>
 
-          <div className="pointer-events-auto rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md px-4 py-1 text-center shadow-lg max-w-[60vw]">
-            <div className="text-xs font-semibold leading-tight truncate">{weekdayLabel}</div>
-            <div className="text-[11px] text-white/75 leading-tight truncate">
+            <div className="hidden sm:flex items-center gap-2 min-w-0 pointer-events-auto">
+              <span className="text-sm md:text-base font-medium text-white truncate max-w-[26vw] lg:max-w-[30vw]">
+                {item.fileName}
+              </span>
+              <span className="hidden lg:inline text-xs text-white/55 shrink-0">
+                {currentIndex + 1} / {items.length}
+              </span>
+            </div>
+          </div>
+
+          <div className="pointer-events-auto justify-self-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md px-4 py-1 md:px-5 md:py-1.5 text-center shadow-lg max-w-[58vw] sm:max-w-xs">
+            <div className="text-xs md:text-sm font-semibold leading-tight truncate">
+              {weekdayLabel}
+            </div>
+            <div className="text-[11px] md:text-xs text-white/75 leading-tight truncate">
               {fullDateLabel} · {timeLabel}
             </div>
           </div>
 
-          <div className="relative pointer-events-auto">
+          <div className="relative pointer-events-auto justify-self-end">
             <button
               type="button"
               onClick={() => setMoreMenuOpen((v) => !v)}
               aria-label="More options"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all"
+              className="flex h-10 w-10 md:h-11 md:w-11 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all"
             >
-              <MoreHorizontal className="h-5 w-5" />
+              <MoreHorizontal className="h-5 w-5 md:h-6 md:w-6" />
             </button>
 
             {moreMenuOpen && (
-              <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-white/15 bg-zinc-900/95 backdrop-blur-xl p-2 shadow-2xl text-xs space-y-1">
+              <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-white/15 bg-zinc-900/95 backdrop-blur-xl p-2 shadow-2xl text-xs space-y-1">
                 <div className="px-2.5 py-1.5 border-b border-white/10">
                   <div className="font-medium text-white truncate">{item.fileName}</div>
                   <div className="text-[11px] text-white/55 mt-0.5">
@@ -413,7 +427,9 @@ export function MediaViewerModal({
                     className="w-full flex items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10 text-left"
                   >
                     <Maximize2 className="h-4 w-4 text-white/75" />
-                    <span>{showOriginalRes ? 'Switch to Screen-Fit View' : 'Load Original Quality'}</span>
+                    <span>
+                      {showOriginalRes ? 'Switch to Screen-Fit View' : 'Load Original Quality'}
+                    </span>
                   </button>
                 )}
                 {item.webViewLink && (
@@ -432,21 +448,6 @@ export function MediaViewerModal({
             )}
           </div>
         </div>
-
-        {zoom > 1.05 && item.mediaType === 'image' && (
-          <div className="flex justify-center mt-2">
-            <button
-              type="button"
-              onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
-              className="pointer-events-auto rounded-full border border-white/20 bg-zinc-900/80 backdrop-blur-md px-3 py-1 text-[11px] font-medium text-white hover:bg-zinc-800"
-            >
-              {zoom.toFixed(1)}x · Tap to reset
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Main Content Area: Photo Stage + iPhone Swipe-Up / Side Details */}
@@ -498,7 +499,9 @@ export function MediaViewerModal({
           onTouchEnd={handleTouchEnd}
           className={cn(
             'relative flex items-center justify-center overflow-hidden touch-none transition-all duration-200',
-            showInfo ? 'h-[36dvh] shrink-0 md:h-auto md:flex-1 pt-14 md:pt-0' : 'flex-1',
+            showInfo
+              ? 'h-[36dvh] shrink-0 md:h-auto md:flex-1 pt-14 md:pt-16 md:pb-24 md:px-14'
+              : 'flex-1 md:pt-16 md:pb-24 md:px-16',
             zoom > 1.05 && item.mediaType === 'image' ? 'cursor-grab active:cursor-grabbing' : '',
           )}
         >
@@ -509,10 +512,10 @@ export function MediaViewerModal({
                 e.stopPropagation();
                 onNavigate(currentIndex - 1);
               }}
-              className="hidden md:flex absolute left-4 z-10 h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/50 backdrop-blur-md text-white hover:bg-black/80 transition-colors"
+              className="hidden md:flex absolute left-4 lg:left-6 z-10 h-12 w-12 lg:h-14 lg:w-14 items-center justify-center rounded-full border border-white/15 bg-black/50 backdrop-blur-md text-white hover:bg-black/80 active:scale-95 transition-all"
               aria-label="Previous"
             >
-              <ChevronLeft className="h-6 w-6" />
+              <ChevronLeft className="h-6 w-6 lg:h-7 lg:w-7" />
             </button>
           )}
 
@@ -536,10 +539,7 @@ export function MediaViewerModal({
                     style={{
                       transform: `translate(${pan.x + swipeDragX}px, ${pan.y}px) scale(${zoom})`,
                     }}
-                    className={cn(
-                      'object-contain opacity-90 transition-transform duration-75 select-none',
-                      showInfo ? 'max-h-full max-w-full' : 'max-h-[100dvh] max-w-full',
-                    )}
+                    className="max-h-full max-w-full object-contain opacity-90 transition-transform duration-75 select-none"
                   />
                   <div className="absolute bottom-24 md:bottom-24 right-4 flex items-center gap-1.5 rounded-full bg-black/65 backdrop-blur-md px-2.5 py-1 text-[11px] text-white/90">
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -561,9 +561,7 @@ export function MediaViewerModal({
                   !isHighResLoaded && 'opacity-0 absolute pointer-events-none',
                   showOriginalRes
                     ? 'max-w-none max-h-none'
-                    : showInfo
-                      ? 'max-h-full max-w-full object-contain'
-                      : 'max-h-[100dvh] max-w-full object-contain',
+                    : 'max-h-full max-w-full object-contain',
                 )}
               />
             </div>
@@ -576,10 +574,10 @@ export function MediaViewerModal({
                 e.stopPropagation();
                 onNavigate(currentIndex + 1);
               }}
-              className="hidden md:flex absolute right-4 z-10 h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/50 backdrop-blur-md text-white hover:bg-black/80 transition-colors"
+              className="hidden md:flex absolute right-4 lg:right-6 z-10 h-12 w-12 lg:h-14 lg:w-14 items-center justify-center rounded-full border border-white/15 bg-black/50 backdrop-blur-md text-white hover:bg-black/80 active:scale-95 transition-all"
               aria-label="Next"
             >
-              <ChevronRight className="h-6 w-6" />
+              <ChevronRight className="h-6 w-6 lg:h-7 lg:w-7" />
             </button>
           )}
         </div>
@@ -720,10 +718,10 @@ export function MediaViewerModal({
       {/* Bottom Floating Thumbnail Strip + iOS Glass Dock */}
       <div
         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
-        className="pointer-events-none fixed bottom-0 inset-x-0 z-30 flex flex-col items-center gap-2.5 px-4"
+        className="pointer-events-none fixed bottom-0 inset-x-0 z-30 flex flex-col items-center gap-2.5 md:gap-3 px-4"
       >
         {!showInfo && scrubberWindow.length > 1 && (
-          <div className="pointer-events-auto flex items-center justify-center gap-1 max-w-full overflow-x-auto px-2 py-1">
+          <div className="pointer-events-auto flex items-center justify-center gap-1 md:gap-1.5 max-w-full overflow-x-auto px-2 py-1">
             {scrubberWindow.map(({ item: thumbItem, index }) => {
               const active = index === currentIndex;
               return (
@@ -733,10 +731,10 @@ export function MediaViewerModal({
                   onClick={() => onNavigate(index)}
                   aria-label={`View item ${index + 1}`}
                   className={cn(
-                    'h-9 overflow-hidden rounded-sm transition-all shrink-0',
+                    'h-9 md:h-11 lg:h-12 overflow-hidden rounded-sm transition-all shrink-0',
                     active
-                      ? 'w-9 ring-2 ring-white scale-110 mx-1'
-                      : 'w-5 opacity-60 hover:opacity-100',
+                      ? 'w-9 md:w-11 lg:w-12 ring-2 ring-white scale-110 mx-1'
+                      : 'w-5 md:w-7 lg:w-8 opacity-60 hover:opacity-100',
                   )}
                 >
                   <img
@@ -752,29 +750,27 @@ export function MediaViewerModal({
           </div>
         )}
 
-        <div className="relative w-full max-w-md flex items-center justify-between gap-3">
+        <div className="relative w-full max-w-md md:max-w-lg flex items-center justify-between gap-3">
           {/* Left Circle: Download */}
           <a
             href={downloadUrl}
             aria-label="Download original"
-            title="Download original"
-            className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-zinc-900/80 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all shadow-lg"
+            className="pointer-events-auto flex h-11 w-11 md:h-12 md:w-12 items-center justify-center rounded-full border border-white/15 bg-zinc-900/80 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all shadow-lg"
           >
-            <Download className="h-5 w-5" />
+            <Download className="h-5 w-5 md:h-[22px] md:w-[22px]" />
           </a>
 
           {/* Center Pill: Favorite | Info (ⓘ) | Add to Album */}
-          <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-zinc-900/85 backdrop-blur-md px-2 py-1 shadow-xl">
+          <div className="pointer-events-auto flex items-center gap-1 md:gap-2 rounded-full border border-white/15 bg-zinc-900/85 backdrop-blur-md px-2 py-1 md:px-3 md:py-1.5 shadow-xl">
             <button
               type="button"
               onClick={() => onToggleFavorite(item.id)}
               aria-label="Favorite"
-              title="Favorite (f)"
-              className="flex h-9 w-11 items-center justify-center rounded-full hover:bg-white/10 active:scale-95 transition-all"
+              className="flex h-9 w-11 md:h-10 md:w-14 items-center justify-center rounded-full hover:bg-white/10 active:scale-95 transition-all"
             >
               <Heart
                 className={cn(
-                  'h-5 w-5',
+                  'h-5 w-5 md:h-[22px] md:w-[22px]',
                   item.isFavorite ? 'fill-rose-500 text-rose-500' : 'text-white',
                 )}
               />
@@ -784,26 +780,24 @@ export function MediaViewerModal({
               type="button"
               onClick={() => setShowInfo((v) => !v)}
               aria-label="Photo details"
-              title="Details (i or swipe up)"
               className={cn(
-                'flex h-9 w-11 items-center justify-center rounded-full active:scale-95 transition-all',
+                'flex h-9 w-11 md:h-10 md:w-14 items-center justify-center rounded-full active:scale-95 transition-all',
                 showInfo ? 'bg-white text-black' : 'text-white hover:bg-white/10',
               )}
             >
-              <Info className="h-5 w-5" />
+              <Info className="h-5 w-5 md:h-[22px] md:w-[22px]" />
             </button>
 
             <button
               type="button"
               onClick={() => setAlbumPickerOpen((v) => !v)}
               aria-label="Add to album"
-              title="Add to album"
               className={cn(
-                'flex h-9 w-11 items-center justify-center rounded-full active:scale-95 transition-all',
+                'flex h-9 w-11 md:h-10 md:w-14 items-center justify-center rounded-full active:scale-95 transition-all',
                 albumPickerOpen ? 'bg-white/20 text-white' : 'text-white hover:bg-white/10',
               )}
             >
-              <FolderPlus className="h-5 w-5" />
+              <FolderPlus className="h-5 w-5 md:h-[22px] md:w-[22px]" />
             </button>
           </div>
 
@@ -814,18 +808,17 @@ export function MediaViewerModal({
               target="_blank"
               rel="noreferrer"
               aria-label="Open in Google Drive"
-              title="Open original in Google Drive"
-              className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-zinc-900/80 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all shadow-lg"
+              className="pointer-events-auto flex h-11 w-11 md:h-12 md:w-12 items-center justify-center rounded-full border border-white/15 bg-zinc-900/80 backdrop-blur-md text-white hover:bg-zinc-800 active:scale-95 transition-all shadow-lg"
             >
-              <ExternalLink className="h-5 w-5" />
+              <ExternalLink className="h-5 w-5 md:h-[22px] md:w-[22px]" />
             </a>
           ) : (
-            <div className="h-11 w-11" aria-hidden="true" />
+            <div className="h-11 w-11 md:h-12 md:w-12" aria-hidden="true" />
           )}
 
           {/* Upward Album Picker Popover */}
           {albumPickerOpen && (
-            <div className="pointer-events-auto absolute bottom-14 right-0 w-64 rounded-2xl border border-white/15 bg-zinc-900/95 backdrop-blur-xl p-2.5 shadow-2xl z-40">
+            <div className="pointer-events-auto absolute bottom-14 md:bottom-16 right-0 w-64 rounded-2xl border border-white/15 bg-zinc-900/95 backdrop-blur-xl p-2.5 shadow-2xl z-40">
               <div className="flex items-center justify-between px-2 py-1 mb-1">
                 <span className="text-xs font-semibold text-white/80">Add to Album</span>
                 <button
@@ -861,6 +854,7 @@ export function MediaViewerModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

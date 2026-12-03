@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
 
 const ALGORITHM = 'aes-256-gcm';
@@ -72,4 +73,42 @@ export function verifyAdminRecoveryPassword(candidate: string): boolean {
   const expectedHash = crypto.createHash('sha256').update(configured).digest();
   const candidateHash = crypto.createHash('sha256').update(candidate.trim()).digest();
   return crypto.timingSafeEqual(expectedHash, candidateHash);
+}
+
+const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 };
+
+export async function hashSecret(secret: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(secret, salt, 64, SCRYPT_OPTIONS, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+  return `scrypt:${salt}:${derived.toString('hex')}`;
+}
+
+export async function verifySecret(
+  secret: string,
+  storedHash: string,
+): Promise<{ matches: boolean; needsRehash: boolean }> {
+  if (storedHash.startsWith('scrypt:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3) return { matches: false, needsRehash: false };
+    const [, salt, hexKey] = parts;
+    const expected = Buffer.from(hexKey, 'hex');
+    const actual = await new Promise<Buffer>((resolve, reject) => {
+      crypto.scrypt(secret, salt, expected.length, SCRYPT_OPTIONS, (err, key) => {
+        if (err) reject(err);
+        else resolve(key);
+      });
+    });
+    const matches =
+      actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+    return { matches, needsRehash: false };
+  }
+
+  // Transparent fallback for existing bcrypt hashes -> upgrade to fast native scrypt on login/verify
+  const matches = await bcrypt.compare(secret, storedHash);
+  return { matches, needsRehash: matches };
 }

@@ -1,5 +1,4 @@
 import { Router, type Request } from 'express';
-import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -8,8 +7,10 @@ import { User, type IUser } from '../models/User.js';
 import { recordAuditLog } from '../utils/audit.js';
 import {
   generateFormattedPasskey,
+  hashSecret,
   normalizePasskeyInput,
   verifyAdminRecoveryPassword,
+  verifySecret,
 } from '../utils/crypto.js';
 
 const router = Router();
@@ -81,14 +82,14 @@ async function verifyUserPinOrThrow(user: IUser, pin: string, req: Request): Pro
     );
   }
 
-  const matches = await bcrypt.compare(pin, user.appLock.pinHash);
+  const { matches, needsRehash } = await verifySecret(pin, user.appLock.pinHash);
   if (!matches) {
     const nextAttempts = (user.appLock.failedAttempts || 0) + 1;
     if (nextAttempts >= MAX_FAILED_PIN_ATTEMPTS) {
       user.appLock.failedAttempts = 0;
       user.appLock.lockedUntil = new Date(Date.now() + PIN_LOCKOUT_MS);
       await user.save();
-      await recordAuditLog({ userId: String(user._id), action: 'APP_LOCK_LOCKOUT', req });
+      void recordAuditLog({ userId: String(user._id), action: 'APP_LOCK_LOCKOUT', req });
       throw new AppError(
         429,
         'PIN_LOCKED_OUT',
@@ -108,7 +109,10 @@ async function verifyUserPinOrThrow(user: IUser, pin: string, req: Request): Pro
     );
   }
 
-  if (user.appLock.failedAttempts > 0 || user.appLock.lockedUntil) {
+  if (needsRehash || user.appLock.failedAttempts > 0 || user.appLock.lockedUntil) {
+    if (needsRehash) {
+      user.appLock.pinHash = await hashSecret(pin);
+    }
     user.appLock.failedAttempts = 0;
     user.appLock.lockedUntil = undefined;
     await user.save();
@@ -133,9 +137,11 @@ router.post('/pin/setup', async (req, res, next) => {
       await verifyUserPinOrThrow(user, data.currentPin, req);
     }
 
-    const pinHash = await bcrypt.hash(data.pin, 12);
     const { displayCode, normalizedCode } = generateFormattedPasskey();
-    const passkeyHash = await bcrypt.hash(normalizedCode, 10);
+    const [pinHash, passkeyHash] = await Promise.all([
+      hashSecret(data.pin),
+      hashSecret(normalizedCode),
+    ]);
 
     user.passkeyHash = passkeyHash;
     user.appLock = {
@@ -152,7 +158,7 @@ router.post('/pin/setup', async (req, res, next) => {
     };
 
     await user.save();
-    await recordAuditLog({
+    void recordAuditLog({
       userId: String(user._id),
       action: wasEnabled ? 'APP_LOCK_PIN_CHANGED' : 'APP_LOCK_ENABLED',
       req,
@@ -198,7 +204,7 @@ router.patch('/pin/settings', async (req, res, next) => {
 router.post('/pin/verify', authRateLimiter, async (req, res, next) => {
   try {
     const data = verifyPinSchema.parse(req.body);
-    const user = await User.findById(req.user!.id);
+    const user = await User.findById(req.user!.id).select('appLock');
     if (!user) {
       throw new AppError(404, 'NOT_FOUND', 'User not found');
     }
@@ -253,14 +259,14 @@ router.post('/passkey/generate', async (req, res, next) => {
     }
 
     const { displayCode, normalizedCode } = generateFormattedPasskey();
-    const hash = await bcrypt.hash(normalizedCode, 10);
+    const hash = await hashSecret(normalizedCode);
     user.passkeyHash = hash;
     if (user.appLock) {
       user.appLock.recoveryCodeHash = hash;
     }
     await user.save();
 
-    await recordAuditLog({ userId: String(user._id), action: 'PASSKEY_GENERATED', req });
+    void recordAuditLog({ userId: String(user._id), action: 'PASSKEY_GENERATED', req });
     res.json({
       user: user.toSafeProfile(),
       recoveryCode: displayCode,
@@ -288,7 +294,7 @@ router.post('/pin/recover', authRateLimiter, async (req, res, next) => {
         );
       }
       const normalized = normalizePasskeyInput(data.passkey);
-      const matches = await bcrypt.compare(normalized, hash);
+      const { matches } = await verifySecret(normalized, hash);
       if (!matches) {
         throw new AppError(403, 'INVALID_PASSKEY', 'Passkey is incorrect');
       }
@@ -308,12 +314,15 @@ router.post('/pin/recover', authRateLimiter, async (req, res, next) => {
     let nextRecoveryCode: string | undefined;
     if (data.newPin) {
       const { displayCode, normalizedCode } = generateFormattedPasskey();
-      const nextHash = await bcrypt.hash(normalizedCode, 10);
-      user.passkeyHash = nextHash;
+      const [nextPasskeyHash, nextPinHash] = await Promise.all([
+        hashSecret(normalizedCode),
+        hashSecret(data.newPin),
+      ]);
+      user.passkeyHash = nextPasskeyHash;
       user.appLock.enabled = true;
-      user.appLock.pinHash = await bcrypt.hash(data.newPin, 12);
+      user.appLock.pinHash = nextPinHash;
       user.appLock.pinLength = data.newPin.length === 6 ? 6 : 4;
-      user.appLock.recoveryCodeHash = nextHash;
+      user.appLock.recoveryCodeHash = nextPasskeyHash;
       nextRecoveryCode = displayCode;
     } else {
       user.appLock.enabled = false;
@@ -324,7 +333,7 @@ router.post('/pin/recover', authRateLimiter, async (req, res, next) => {
     user.appLock.lockedUntil = undefined;
     await user.save();
 
-    await recordAuditLog({
+    void recordAuditLog({
       userId: String(user._id),
       action:
         data.mode === 'passkey' ? 'APP_LOCK_RECOVERED_BY_PASSKEY' : 'APP_LOCK_RECOVERED_BY_ADMIN',
