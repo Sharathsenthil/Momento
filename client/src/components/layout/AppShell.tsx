@@ -376,114 +376,114 @@ export function AppShell() {
           className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur px-3 sm:px-5 lg:px-8"
         >
           <div className="h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-2xl">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="lg:hidden shrink-0"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open menu"
-            >
-              <Menu className="h-5 w-5" />
-            </Button>
-
-            <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0">
-              <Search className="absolute left-3.5 top-3 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Search photos, places, cameras..."
-                className={cn(
-                  'h-10 pl-10 rounded-full bg-muted/50 border-transparent focus-visible:border-input',
-                  searchText && 'pr-9',
-                )}
-              />
-              {searchText && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setSearchText('');
-                    navigate('/');
-                  }}
-                  className="absolute right-3 top-2.5 rounded-full p-0.5 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </form>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {isSyncing && (
-              <Link
-                to="/folders"
-                className="inline-flex items-center gap-1.5 rounded-full border bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
-                title="Sync in progress — view details in Folders"
+            <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-2xl">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="lg:hidden shrink-0"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open menu"
               >
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                <span className="hidden sm:inline">Syncing</span>
-              </Link>
-            )}
+                <Menu className="h-5 w-5" />
+              </Button>
 
-            <Button
-              variant="ghost"
-              size="icon"
-              className="rounded-full"
-              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-              title="Toggle theme"
-            >
-              {resolvedTheme === 'dark' ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
-            </Button>
+              <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0">
+                <Search className="absolute left-3.5 top-3 h-4 w-4 text-muted-foreground" />
+                <Input
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Search photos, places, cameras..."
+                  className={cn(
+                    'h-10 pl-10 rounded-full bg-muted/50 border-transparent focus-visible:border-input',
+                    searchText && 'pr-9',
+                  )}
+                />
+                {searchText && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setSearchText('');
+                      navigate('/');
+                    }}
+                    className="absolute right-3 top-2.5 rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </form>
+            </div>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button className="flex items-center gap-2 rounded-full p-1 pr-1.5 sm:pr-3 hover:bg-accent transition-colors">
-                  <Avatar className="h-8 w-8">
-                    {user?.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.displayName} />}
-                    <AvatarFallback>{initials}</AvatarFallback>
-                  </Avatar>
-                  <span className="hidden md:inline text-sm font-medium max-w-[140px] truncate">
-                    {user?.displayName}
-                  </span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
-                <div className="px-3 py-2">
-                  <p className="text-sm font-medium truncate">{user?.displayName}</p>
-                  <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
-                </div>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => navigate('/spaces')}>
-                  <Users className="h-4 w-4" />
-                  Spaces & Collabs
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => navigate('/accounts')}>
-                  <Cloud className="h-4 w-4" />
-                  Connected Google Accounts
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => navigate('/settings')}>
-                  <Settings className="h-4 w-4" />
-                  Profile & Settings
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={async () => {
-                    await logoutMutation.mutateAsync();
-                    navigate('/login');
-                  }}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {isSyncing && (
+                <Link
+                  to="/folders"
+                  className="inline-flex items-center gap-1.5 rounded-full border bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                  title="Sync in progress — view details in Folders"
                 >
-                  <LogOut className="h-4 w-4" />
-                  Sign Out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <span className="hidden sm:inline">Syncing</span>
+                </Link>
+              )}
+
+              <Button
+                variant="ghost"
+                size="icon"
+                className="rounded-full"
+                onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+                title="Toggle theme"
+              >
+                {resolvedTheme === 'dark' ? (
+                  <Sun className="h-4 w-4" />
+                ) : (
+                  <Moon className="h-4 w-4" />
+                )}
+              </Button>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="flex items-center gap-2 rounded-full p-1 pr-1.5 sm:pr-3 hover:bg-accent transition-colors">
+                    <Avatar className="h-8 w-8">
+                      {user?.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.displayName} />}
+                      <AvatarFallback>{initials}</AvatarFallback>
+                    </Avatar>
+                    <span className="hidden md:inline text-sm font-medium max-w-[140px] truncate">
+                      {user?.displayName}
+                    </span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <div className="px-3 py-2">
+                    <p className="text-sm font-medium truncate">{user?.displayName}</p>
+                    <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate('/spaces')}>
+                    <Users className="h-4 w-4" />
+                    Spaces & Collabs
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/accounts')}>
+                    <Cloud className="h-4 w-4" />
+                    Connected Google Accounts
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/settings')}>
+                    <Settings className="h-4 w-4" />
+                    Profile & Settings
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onClick={async () => {
+                      await logoutMutation.mutateAsync();
+                      navigate('/login');
+                    }}
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Sign Out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </header>
 
