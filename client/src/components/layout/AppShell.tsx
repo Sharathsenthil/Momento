@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar,
@@ -25,7 +25,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -43,18 +42,41 @@ import { useAuth } from '@/hooks/useAuth';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'All Photos', icon: Images, end: true },
-  { to: '/timeline', label: 'Timeline', icon: Calendar },
-  { to: '/recent', label: 'Recently Added', icon: Clock },
+const NAV_SECTIONS = [
+  {
+    title: 'Library',
+    items: [
+      { to: '/', label: 'Photos', icon: Images, end: true },
+      { to: '/timeline', label: 'Timeline', icon: Calendar },
+      { to: '/recent', label: 'Recently Added', icon: Clock },
+      { to: '/favorites', label: 'Favorites', icon: Heart },
+      { to: '/videos', label: 'Videos', icon: Film },
+    ],
+  },
+  {
+    title: 'Collections',
+    items: [
+      { to: '/albums', label: 'Albums', icon: FolderOpen },
+      { to: '/locations', label: 'Places', icon: MapPin },
+    ],
+  },
+  {
+    title: 'Drive & Sharing',
+    items: [
+      { to: '/spaces', label: 'Spaces & Collabs', icon: Users },
+      { to: '/folders', label: 'Folders', icon: Link2 },
+      { to: '/accounts', label: 'Connected Accounts', icon: Cloud },
+      { to: '/settings', label: 'Settings', icon: Settings },
+    ],
+  },
+];
+
+const MOBILE_TABS = [
+  { to: '/', label: 'Photos', icon: Images, end: true },
   { to: '/albums', label: 'Albums', icon: FolderOpen },
-  { to: '/favorites', label: 'Favorites', icon: Heart },
-  { to: '/locations', label: 'Locations', icon: MapPin },
-  { to: '/videos', label: 'Videos', icon: Film },
+  { to: '/locations', label: 'Places', icon: MapPin },
+  { to: '/spaces', label: 'Spaces', icon: Users },
   { to: '/folders', label: 'Folders', icon: Link2 },
-  { to: '/spaces', label: 'Spaces & Collabs', icon: Users },
-  { to: '/accounts', label: 'Connected Accounts', icon: Cloud },
-  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export function AppShell() {
@@ -116,131 +138,140 @@ export function AppShell() {
     .slice(0, 2);
 
   const SidebarContent = (
-    <div className="flex h-full flex-col justify-between py-4 px-3">
-      <div className="space-y-6">
-        <div className="flex items-center gap-2.5 px-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2a2438] text-white text-xs font-bold tracking-tight">
+    <div className="flex h-full flex-col justify-between py-5 px-3.5 overflow-y-auto">
+      <div className="space-y-5">
+        {/* Brand Header */}
+        <Link
+          to="/"
+          onClick={() => setMobileMenuOpen(false)}
+          className="flex items-center gap-3 px-2"
+        >
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#2a2438] text-white text-sm font-bold tracking-tight shadow-sm">
             M.
           </div>
-          <div>
-            <div className="text-sm font-semibold tracking-tight">Momento</div>
-            <div className="text-[11px] text-muted-foreground">Every moment, one place.</div>
+          <div className="min-w-0">
+            <div className="text-base font-semibold tracking-tight leading-tight">Momento</div>
+            <div className="text-xs text-muted-foreground truncate">Every moment, one place.</div>
           </div>
-        </div>
+        </Link>
 
-        <div className="px-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="w-full flex items-center justify-between gap-2 rounded-xl border bg-muted/40 hover:bg-accent/70 px-3 py-2 text-left transition-colors"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className={cn(
-                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
-                      activeSpace
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-background border text-muted-foreground',
-                    )}
-                  >
-                    {activeSpace ? (
-                      <Users className="h-3.5 w-3.5" />
-                    ) : (
-                      <Lock className="h-3.5 w-3.5" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate">
-                      {activeSpace ? activeSpace.name : 'Personal Library'}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground truncate">
-                      {activeSpace
-                        ? `${activeSpace.members.length} members · ${activeSpace.sharedFolderCount} folders`
-                        : 'Private to you'}
-                    </div>
-                  </div>
-                </div>
-                <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
-              <DropdownMenuItem
-                onClick={() => {
-                  setActiveSpaceId(null);
-                  setMobileMenuOpen(false);
-                }}
-              >
-                <Lock className="h-4 w-4 text-muted-foreground" />
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-medium">Personal Library</div>
-                  <div className="text-[10px] text-muted-foreground">Private to you</div>
-                </div>
-                {!activeSpaceId && <Check className="h-3.5 w-3.5 text-primary" />}
-              </DropdownMenuItem>
-              {spaces.length > 0 && <DropdownMenuSeparator />}
-              {spaces.map((s) => (
-                <DropdownMenuItem
-                  key={s.id}
-                  onClick={() => {
-                    setActiveSpaceId(s.id);
-                    setMobileMenuOpen(false);
-                  }}
-                >
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-medium truncate">{s.name}</div>
-                    <div className="text-[10px] text-muted-foreground capitalize">{s.myRole}</div>
-                  </div>
-                  {activeSpaceId === s.id && <Check className="h-3.5 w-3.5 text-primary" />}
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  navigate('/spaces');
-                }}
-              >
-                <Plus className="h-4 w-4 text-muted-foreground" />
-                <span className="text-xs font-medium">Manage Spaces</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
-        <nav className="space-y-1">
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              onClick={() => setMobileMenuOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors',
-                  isActive
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-                )
-              }
+        {/* Active Library / Space Switcher */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="w-full flex items-center justify-between gap-2.5 rounded-2xl border bg-muted/40 hover:bg-accent/70 px-3 py-2.5 text-left transition-colors"
             >
-              <span className="flex items-center gap-3">
-                <item.icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </span>
-              {item.to === '/spaces' && pendingInvites.length > 0 && (
-                <Badge variant="default" className="h-5 px-1.5 text-[10px]">
-                  {pendingInvites.length}
-                </Badge>
-              )}
-            </NavLink>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={cn(
+                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl',
+                    activeSpace
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-background border text-muted-foreground',
+                  )}
+                >
+                  {activeSpace ? <Users className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-medium truncate leading-tight">
+                    {activeSpace ? activeSpace.name : 'Personal Library'}
+                  </div>
+                  <div className="text-xs text-muted-foreground truncate mt-0.5">
+                    {activeSpace
+                      ? `${activeSpace.members.length} members · ${activeSpace.sharedFolderCount} folders`
+                      : 'Private to you'}
+                  </div>
+                </div>
+              </div>
+              <ChevronsUpDown className="h-4 w-4 text-muted-foreground shrink-0" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuItem
+              onClick={() => {
+                setActiveSpaceId(null);
+                setMobileMenuOpen(false);
+              }}
+            >
+              <Lock className="h-4 w-4 text-muted-foreground shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium">Personal Library</div>
+                <div className="text-xs text-muted-foreground">Private to you</div>
+              </div>
+              {!activeSpaceId && <Check className="h-4 w-4 text-primary" />}
+            </DropdownMenuItem>
+            {spaces.length > 0 && <DropdownMenuSeparator />}
+            {spaces.map((s) => (
+              <DropdownMenuItem
+                key={s.id}
+                onClick={() => {
+                  setActiveSpaceId(s.id);
+                  setMobileMenuOpen(false);
+                }}
+              >
+                <Users className="h-4 w-4 text-muted-foreground shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium truncate">{s.name}</div>
+                  <div className="text-xs text-muted-foreground capitalize">{s.myRole}</div>
+                </div>
+                {activeSpaceId === s.id && <Check className="h-4 w-4 text-primary" />}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => {
+                setMobileMenuOpen(false);
+                navigate('/spaces');
+              }}
+            >
+              <Plus className="h-4 w-4 text-muted-foreground shrink-0" />
+              <span className="text-sm font-medium">Manage Spaces</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* Google Photos-style Pill Navigation */}
+        <nav className="space-y-4">
+          {NAV_SECTIONS.map((section) => (
+            <div key={section.title} className="space-y-1">
+              <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/75">
+                {section.title}
+              </div>
+              {section.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center justify-between gap-3 rounded-full px-3.5 py-2.5 text-sm font-medium transition-colors',
+                      isActive
+                        ? 'bg-primary/12 text-primary dark:bg-primary/20 dark:text-primary'
+                        : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                    )
+                  }
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <item.icon className="h-[18px] w-[18px] shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.to === '/spaces' && pendingInvites.length > 0 && (
+                    <Badge variant="default" className="h-5 px-2 text-[11px]">
+                      {pendingInvites.length}
+                    </Badge>
+                  )}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
       </div>
 
-      <div className="rounded-xl border bg-muted/40 p-3 text-xs space-y-1">
-        <div className="font-medium text-foreground">Library Summary</div>
+      {/* Library Stats Footer */}
+      <div className="mt-6 rounded-2xl border bg-muted/30 p-3.5 text-xs space-y-1.5">
+        <div className="font-semibold text-foreground">Library Summary</div>
         <div className="text-muted-foreground flex justify-between">
           <span>Google Accounts</span>
           <span className="font-medium text-foreground">{stats?.connectedAccountsCount ?? 0}</span>
@@ -260,22 +291,19 @@ export function AppShell() {
   return (
     <div className="min-h-screen bg-background text-foreground flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r bg-card/50 sticky top-0 h-screen">
+      <aside className="hidden lg:block w-72 shrink-0 border-r bg-card/40 sticky top-0 h-screen">
         {SidebarContent}
       </aside>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/50"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <aside className="relative z-10 w-64 bg-background border-r h-full">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="relative z-10 w-72 max-w-[85vw] bg-background border-r h-full shadow-2xl">
             <Button
               variant="ghost"
               size="icon"
-              className="absolute right-2 top-3"
+              className="absolute right-3 top-4"
               onClick={() => setMobileMenuOpen(false)}
             >
               <X className="h-4 w-4" />
@@ -287,46 +315,46 @@ export function AppShell() {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 border-b bg-background/90 backdrop-blur px-4 lg:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-1 max-w-xl">
+        <header className="sticky top-0 z-30 h-16 border-b bg-background/95 backdrop-blur px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-2xl">
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden"
+              className="lg:hidden shrink-0"
               onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
             >
               <Menu className="h-5 w-5" />
             </Button>
 
-            <form onSubmit={handleSearchSubmit} className="relative flex-1">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0">
+              <Search className="absolute left-3.5 top-3 h-4 w-4 text-muted-foreground" />
               <Input
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Search photos, cameras, locations, years..."
-                className="pl-9 bg-muted/50 border-transparent focus-visible:border-input"
+                placeholder="Search photos, places, cameras, years..."
+                className="h-10 pl-10 rounded-full bg-muted/50 border-transparent focus-visible:border-input"
               />
             </form>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <Button
               variant="ghost"
               size="sm"
-              className="hidden sm:inline-flex text-muted-foreground"
+              className="text-muted-foreground rounded-full px-3"
               disabled={triggerSyncMutation.isPending}
               onClick={() => triggerSyncMutation.mutate()}
               title="Trigger incremental Google Drive sync"
             >
               <RefreshCw className={cn('h-4 w-4', isSyncing && 'animate-spin text-primary')} />
-              <span className="hidden md:inline">
-                {isSyncing ? 'Syncing...' : 'Sync Now'}
-              </span>
+              <span className="hidden md:inline">{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
             </Button>
 
             <Button
               variant="ghost"
               size="icon"
+              className="rounded-full"
               onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
               title="Toggle theme"
             >
@@ -339,7 +367,7 @@ export function AppShell() {
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button className="flex items-center gap-2 rounded-full p-1 pr-2 hover:bg-accent transition-colors">
+                <button className="flex items-center gap-2 rounded-full p-1 pr-1.5 sm:pr-3 hover:bg-accent transition-colors">
                   <Avatar className="h-8 w-8">
                     {user?.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.displayName} />}
                     <AvatarFallback>{initials}</AvatarFallback>
@@ -349,12 +377,16 @@ export function AppShell() {
                   </span>
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <div className="px-2.5 py-2">
+              <DropdownMenuContent align="end" className="w-60">
+                <div className="px-3 py-2">
                   <p className="text-sm font-medium truncate">{user?.displayName}</p>
                   <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
                 </div>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => navigate('/spaces')}>
+                  <Users className="h-4 w-4" />
+                  Spaces & Collabs
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => navigate('/accounts')}>
                   <Cloud className="h-4 w-4" />
                   Connected Google Accounts
@@ -379,20 +411,45 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 space-y-4">
-          {pendingInvites.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5 text-sm">
-              <span>
-                You have <strong>{pendingInvites.length}</strong> pending collaborative space{' '}
-                {pendingInvites.length === 1 ? 'invitation' : 'invitations'}.
-              </span>
-              <Button asChild size="sm">
-                <Link to="/spaces">Review Invite</Link>
-              </Button>
-            </div>
-          )}
-          <Outlet />
+        <main className="flex-1 px-3 py-4 sm:px-5 sm:py-6 lg:px-8 pb-24 lg:pb-8">
+          <div className="mx-auto w-full max-w-7xl space-y-5">
+            {pendingInvites.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
+                <span>
+                  You have <strong>{pendingInvites.length}</strong> pending collaborative space{' '}
+                  {pendingInvites.length === 1 ? 'invitation' : 'invitations'}.
+                </span>
+                <Button asChild size="sm">
+                  <Link to="/spaces">Review Invite</Link>
+                </Button>
+              </div>
+            )}
+            <Outlet />
+          </div>
         </main>
+
+        {/* Google Photos-style Mobile Bottom Tab Bar */}
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t bg-background/95 backdrop-blur flex items-center justify-around h-16 px-1">
+          {MOBILE_TABS.map((tab) => (
+            <NavLink
+              key={tab.to}
+              to={tab.to}
+              end={tab.end}
+              className={({ isActive }) =>
+                cn(
+                  'relative flex flex-col items-center justify-center gap-1 px-2 py-1 rounded-xl text-[11px] font-medium min-w-[56px] transition-colors',
+                  isActive ? 'text-primary' : 'text-muted-foreground',
+                )
+              }
+            >
+              <tab.icon className="h-5 w-5" />
+              <span>{tab.label}</span>
+              {tab.to === '/spaces' && pendingInvites.length > 0 && (
+                <span className="absolute top-0.5 right-2 h-2 w-2 rounded-full bg-primary" />
+              )}
+            </NavLink>
+          ))}
+        </nav>
       </div>
     </div>
   );

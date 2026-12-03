@@ -154,11 +154,11 @@ export function GalleryPage({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
             {title}
             {activeSpace ? ` · ${activeSpace.name}` : ''}
           </h1>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground mt-1">
             {totalCount} {totalCount === 1 ? 'item' : 'items'}{' '}
             {activeSpace ? `shared in ${activeSpace.name}` : 'indexed from Google Drive'}
           </p>

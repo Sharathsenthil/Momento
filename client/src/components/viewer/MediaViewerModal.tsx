@@ -58,7 +58,9 @@ export function MediaViewerModal({
 }) {
   const queryClient = useQueryClient();
   const { activeSpaceId } = useSpace();
-  const [showInfo, setShowInfo] = useState(true);
+  const [showInfo, setShowInfo] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [showOriginalRes, setShowOriginalRes] = useState(false);
@@ -447,12 +449,22 @@ export function MediaViewerModal({
           )}
         </div>
 
-        {/* Metadata Panel */}
+        {/* Metadata Panel (Side drawer on md+, bottom sheet on mobile) */}
         {showInfo && (
-          <aside className="w-80 border-l border-white/10 bg-zinc-950/90 p-5 overflow-y-auto space-y-5 shrink-0 hidden md:block">
-            <div>
-              <h2 className="text-sm font-semibold">Details</h2>
-              <p className="text-xs text-white/60 break-all mt-1">{item.fileName}</p>
+          <aside className="fixed inset-x-0 bottom-0 z-20 max-h-[60vh] rounded-t-2xl border-t md:rounded-none md:border-t-0 md:static md:w-80 md:max-h-none md:border-l border-white/15 bg-zinc-950/95 p-5 overflow-y-auto space-y-5 shrink-0">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold">Details</h2>
+                <p className="text-xs text-white/60 break-all mt-1">{item.fileName}</p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="md:hidden h-7 w-7 text-white hover:bg-white/10 shrink-0"
+                onClick={() => setShowInfo(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
             </div>
 
             <div className="space-y-3 text-xs">

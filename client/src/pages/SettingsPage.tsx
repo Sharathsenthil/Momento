@@ -90,10 +90,10 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Profile & Settings</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Profile & Settings</h1>
+        <p className="text-sm text-muted-foreground mt-1">
           Manage your Momento profile, gallery preferences, and privacy controls.
         </p>
       </div>

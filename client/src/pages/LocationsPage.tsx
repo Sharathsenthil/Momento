@@ -153,32 +153,32 @@ export function LocationsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Locations</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Places</h1>
+          <p className="text-sm text-muted-foreground mt-1">
             Explore GPS-tagged photos across an interactive OpenStreetMap view. Photos without GPS
             metadata are excluded.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
           <Input
             type="number"
             placeholder="Year (e.g. 2025)"
-            className="w-32 h-9"
+            className="w-full sm:w-32 h-9"
             value={year}
             onChange={(e) => setYear(e.target.value)}
           />
           <Input
             type="date"
-            className="w-36 h-9"
+            className="w-full sm:w-38 h-9"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
           <Input
             type="date"
-            className="w-36 h-9"
+            className="w-full sm:w-38 h-9"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
           />
@@ -200,7 +200,7 @@ export function LocationsPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2 rounded-xl border overflow-hidden h-[420px] bg-muted relative">
+        <div className="lg:col-span-2 rounded-2xl border overflow-hidden h-[320px] sm:h-[440px] bg-muted relative">
           <div ref={mapContainerRef} className="h-full w-full z-0" />
           {locationsQuery.isLoading && (
             <div className="absolute inset-0 bg-background/60 flex items-center justify-center gap-2 text-sm">
@@ -210,7 +210,7 @@ export function LocationsPage() {
           )}
         </div>
 
-        <Card className="h-[420px] flex flex-col">
+        <Card className="max-h-[320px] lg:max-h-none lg:h-[440px] flex flex-col">
           <CardContent className="p-4 flex-1 overflow-y-auto space-y-2">
             <div className="text-sm font-semibold mb-2 flex items-center gap-2">
               <MapPin className="h-4 w-4 text-primary" />

@@ -106,27 +106,45 @@ export function TimelineGallery({
   };
 
   return (
-    <div className="flex gap-6 items-start">
-      <div className="flex-1 min-w-0 space-y-6">
-        {grouped.map((group) => (
-          <section
-            key={group.key}
-            id={group.monthAnchor}
-            data-year={group.year}
-            style={{ contentVisibility: 'auto', containIntrinsicSize: '260px' }}
-            className="space-y-2.5 scroll-mt-20"
-          >
-            <h2 className="sticky top-16 z-10 bg-background/90 backdrop-blur py-1.5 text-sm font-semibold tracking-tight text-foreground">
-              {group.dayLabel}
-            </h2>
+    <div className="space-y-4">
+      {/* Mobile/Tablet Year Jump Pills */}
+      {timelineNav && timelineNav.length > 0 && (
+        <div className="xl:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
+          <span className="text-xs font-medium text-muted-foreground shrink-0 mr-1">Year:</span>
+          {timelineNav.map((yr) => (
+            <button
+              key={yr.year}
+              type="button"
+              onClick={() => scrollToMonthOrFetch(yr.year)}
+              className="shrink-0 rounded-full border bg-card px-3 py-1 text-xs font-medium hover:bg-accent transition-colors"
+            >
+              {yr.year} <span className="text-muted-foreground">({yr.total})</span>
+            </button>
+          ))}
+        </div>
+      )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2">
-              {group.entries.map(({ item, flatIndex }) => (
-                <div
-                  key={item.id}
-                  onClick={() => onSelectMedia(flatIndex)}
-                  className="group relative aspect-square overflow-hidden rounded-xl bg-muted cursor-pointer"
-                >
+      <div className="flex gap-6 items-start">
+        <div className="flex-1 min-w-0 space-y-6">
+          {grouped.map((group) => (
+            <section
+              key={group.key}
+              id={group.monthAnchor}
+              data-year={group.year}
+              style={{ contentVisibility: 'auto', containIntrinsicSize: '260px' }}
+              className="space-y-2.5 scroll-mt-20"
+            >
+              <h2 className="sticky top-16 z-10 bg-background/95 backdrop-blur py-2 text-sm sm:text-base font-semibold tracking-tight text-foreground">
+                {group.dayLabel}
+              </h2>
+
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-7 gap-1 sm:gap-1.5">
+                {group.entries.map(({ item, flatIndex }) => (
+                  <div
+                    key={item.id}
+                    onClick={() => onSelectMedia(flatIndex)}
+                    className="group relative aspect-square overflow-hidden rounded-lg sm:rounded-xl bg-muted cursor-pointer"
+                  >
                   <img
                     src={`/api/media/${item.id}/thumbnail`}
                     alt={item.fileName}
@@ -176,51 +194,52 @@ export function TimelineGallery({
           </section>
         ))}
 
-        <div ref={sentinelRef} className="h-10 flex items-center justify-center">
-          {isFetchingMore && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading more photos...
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Sticky Year/Month Timeline Scrubber */}
-      {timelineNav && timelineNav.length > 0 && (
-        <aside className="hidden xl:block w-36 shrink-0 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto border-l pl-3 space-y-3">
-          <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Jump to
-          </div>
-          {timelineNav.map((yr) => (
-            <div key={yr.year} className="space-y-1">
-              <button
-                type="button"
-                onClick={() => scrollToMonthOrFetch(yr.year)}
-                className="text-sm font-semibold hover:text-primary flex items-center justify-between w-full"
-              >
-                <span>{yr.year}</span>
-                <span className="text-[11px] text-muted-foreground font-normal">{yr.total}</span>
-              </button>
-              <div className="space-y-0.5 pl-2 border-l">
-                {yr.months.map((m) => (
-                  <button
-                    key={m.month}
-                    type="button"
-                    onClick={() => scrollToMonthOrFetch(yr.year, m.month)}
-                    className="block w-full text-left text-xs text-muted-foreground hover:text-foreground py-0.5"
-                  >
-                    {new Date(yr.year, m.month - 1, 1).toLocaleString(undefined, {
-                      month: 'short',
-                    })}{' '}
-                    ({m.count})
-                  </button>
-                ))}
+          <div ref={sentinelRef} className="h-10 flex items-center justify-center">
+            {isFetchingMore && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading more photos...
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* Sticky Year/Month Timeline Scrubber */}
+        {timelineNav && timelineNav.length > 0 && (
+          <aside className="hidden xl:block w-40 shrink-0 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto border-l pl-4 space-y-3">
+            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Jump to
             </div>
-          ))}
-        </aside>
-      )}
+            {timelineNav.map((yr) => (
+              <div key={yr.year} className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => scrollToMonthOrFetch(yr.year)}
+                  className="text-sm font-semibold hover:text-primary flex items-center justify-between w-full"
+                >
+                  <span>{yr.year}</span>
+                  <span className="text-xs text-muted-foreground font-normal">{yr.total}</span>
+                </button>
+                <div className="space-y-0.5 pl-2.5 border-l">
+                  {yr.months.map((m) => (
+                    <button
+                      key={m.month}
+                      type="button"
+                      onClick={() => scrollToMonthOrFetch(yr.year, m.month)}
+                      className="block w-full text-left text-xs text-muted-foreground hover:text-foreground py-0.5"
+                    >
+                      {new Date(yr.year, m.month - 1, 1).toLocaleString(undefined, {
+                        month: 'short',
+                      })}{' '}
+                      ({m.count})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

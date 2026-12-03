@@ -133,17 +133,17 @@ export function SpacesPage() {
   };
 
   return (
-    <div className="max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Collaborative Spaces</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Collaborative Spaces</h1>
+          <p className="text-sm text-muted-foreground mt-1">
             Create shared libraries, invite collaborators by email, and share Google Drive folders
             (including all nested subfolders) into a Space.
           </p>
         </div>
 
-        <Button onClick={() => setCreateOpen(true)}>
+        <Button onClick={() => setCreateOpen(true)} className="self-start sm:self-auto shrink-0">
           <Plus className="h-4 w-4" />
           New Shared Space
         </Button>
@@ -305,17 +305,19 @@ export function SpacesPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="text-xs font-medium text-muted-foreground">Members</div>
-                    <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Members
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                       {space.members.map((m) => (
                         <div
                           key={m.userId}
-                          className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 px-3.5 py-2.5 text-sm"
                         >
                           <div className="min-w-0">
                             <div className="font-medium truncate">{m.displayName}</div>
-                            <div className="text-muted-foreground truncate">{m.email}</div>
+                            <div className="text-xs text-muted-foreground truncate">{m.email}</div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <Badge variant="secondary" className="capitalize">
@@ -333,7 +335,7 @@ export function SpacesPage() {
                                 }
                                 className="text-muted-foreground hover:text-destructive"
                               >
-                                <UserMinus className="h-3.5 w-3.5" />
+                                <UserMinus className="h-4 w-4" />
                               </button>
                             )}
                           </div>
@@ -343,18 +345,18 @@ export function SpacesPage() {
                   </div>
 
                   {isOwner && (space.sentInvites ?? []).length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-xs font-medium text-muted-foreground">
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         Pending Invitations
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {space.sentInvites!.map((inv) => (
                           <div
                             key={inv.id}
-                            className="inline-flex items-center gap-2 rounded-full border bg-muted/40 px-3 py-1 text-xs"
+                            className="inline-flex items-center gap-2 rounded-full border bg-muted/40 px-3.5 py-1.5 text-xs"
                           >
-                            <span>{inv.invitedEmail}</span>
-                            <Badge variant="outline" className="text-[10px] capitalize">
+                            <span className="font-medium">{inv.invitedEmail}</span>
+                            <Badge variant="outline" className="text-[11px] capitalize">
                               {inv.role}
                             </Badge>
                             <button
@@ -368,7 +370,7 @@ export function SpacesPage() {
                               }
                               className="text-muted-foreground hover:text-destructive"
                             >
-                              <X className="h-3 w-3" />
+                              <X className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         ))}
@@ -388,40 +390,42 @@ export function SpacesPage() {
                           role: inviteRoles[space.id] || 'contributor',
                         });
                       }}
-                      className="flex flex-wrap items-center gap-2 pt-2 border-t"
+                      className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-3 border-t"
                     >
                       <Input
                         type="email"
                         placeholder="Collaborator's Momento email..."
-                        className="h-9 flex-1 min-w-[200px]"
+                        className="h-10 flex-1"
                         value={inviteEmails[space.id] || ''}
                         onChange={(e) =>
                           setInviteEmails((prev) => ({ ...prev, [space.id]: e.target.value }))
                         }
                         required
                       />
-                      <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
-                        {(['contributor', 'viewer'] as const).map((r) => (
-                          <button
-                            key={r}
-                            type="button"
-                            onClick={() =>
-                              setInviteRoles((prev) => ({ ...prev, [space.id]: r }))
-                            }
-                            className={`rounded-md px-2.5 py-1 capitalize transition-colors ${
-                              (inviteRoles[space.id] || 'contributor') === r
-                                ? 'bg-background text-foreground shadow-sm font-medium'
-                                : 'text-muted-foreground hover:text-foreground'
-                            }`}
-                          >
-                            {r}
-                          </button>
-                        ))}
+                      <div className="flex items-center justify-between sm:justify-start gap-2">
+                        <div className="inline-flex rounded-xl border bg-muted/40 p-1 text-xs">
+                          {(['contributor', 'viewer'] as const).map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() =>
+                                setInviteRoles((prev) => ({ ...prev, [space.id]: r }))
+                              }
+                              className={`rounded-lg px-3 py-1.5 capitalize transition-colors ${
+                                (inviteRoles[space.id] || 'contributor') === r
+                                  ? 'bg-background text-foreground shadow-sm font-medium'
+                                  : 'text-muted-foreground hover:text-foreground'
+                              }`}
+                            >
+                              {r}
+                            </button>
+                          ))}
+                        </div>
+                        <Button type="submit" className="h-10 px-4" disabled={inviteMutation.isPending}>
+                          <MailPlus className="h-4 w-4" />
+                          Invite
+                        </Button>
                       </div>
-                      <Button type="submit" size="sm" disabled={inviteMutation.isPending}>
-                        <MailPlus className="h-3.5 w-3.5" />
-                        Invite
-                      </Button>
                     </form>
                   )}
                 </CardContent>

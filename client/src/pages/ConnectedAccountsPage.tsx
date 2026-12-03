@@ -46,11 +46,13 @@ export function ConnectedAccountsPage() {
   const oauthConfigured = accountsQuery.data?.googleOAuthConfigured ?? true;
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Connected Google Accounts</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
+            Connected Google Accounts
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
             Connect one or more private Google Drive accounts to index folders into your Momento
             gallery.
           </p>
