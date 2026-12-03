@@ -122,6 +122,8 @@ router.get('/', async (req, res, next) => {
               ? String(stats.firstMediaId)
               : undefined,
           itemCount: stats?.count ?? 0,
+          isAutoSynced: Boolean(a.isAutoSynced),
+          linkedFolderId: a.linkedFolderId ? String(a.linkedFolderId) : undefined,
           createdAt: a.createdAt,
           updatedAt: a.updatedAt,
         };
@@ -223,6 +225,8 @@ router.get('/:id', async (req, res, next) => {
         spaceId: album.spaceId ? String(album.spaceId) : undefined,
         coverMediaId: album.coverMediaId ? String(album.coverMediaId) : items[0]?.id,
         itemCount: items.length,
+        isAutoSynced: Boolean(album.isAutoSynced),
+        linkedFolderId: album.linkedFolderId ? String(album.linkedFolderId) : undefined,
         createdAt: album.createdAt,
         updatedAt: album.updatedAt,
       },

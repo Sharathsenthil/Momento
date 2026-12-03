@@ -11,6 +11,12 @@ import { MediaFile } from '../models/MediaFile.js';
 import { SyncJob, type ISyncJob } from '../models/SyncJob.js';
 import { User } from '../models/User.js';
 import { getDriveClientForAccount, withRetry } from '../services/driveClient.js';
+import {
+  deleteAutoSyncedAlbumBySource,
+  reconcileFolderAutoAlbums,
+  renameAutoSyncedAlbum,
+  syncMediaItemAutoAlbumMembership,
+} from '../services/autoAlbums.js';
 import { classifyDriveMedia } from '../services/mediaTypes.js';
 import {
   extractImageMetadataAndThumb,
@@ -41,12 +47,12 @@ async function processDriveFile(params: {
   googleAccountId: mongoose.Types.ObjectId;
   folderId: mongoose.Types.ObjectId;
   file: drive_v3.Schema$File;
-}): Promise<'processed' | 'skipped' | 'unsupported'> {
+}): Promise<{ status: 'processed' | 'skipped' | 'unsupported'; mediaId?: mongoose.Types.ObjectId }> {
   const { drive, userId, googleAccountId, folderId, file } = params;
-  if (!file.id || !file.name) return 'unsupported';
+  if (!file.id || !file.name) return { status: 'unsupported' };
 
   const classified = classifyDriveMedia(file.mimeType, file.name);
-  if (!classified) return 'unsupported';
+  if (!classified) return { status: 'unsupported' };
 
   const driveCreatedTime = file.createdTime ? new Date(file.createdTime) : undefined;
   const driveModifiedTime = file.modifiedTime ? new Date(file.modifiedTime) : undefined;
@@ -80,7 +86,7 @@ async function processDriveFile(params: {
         $addToSet: { folderIds: folderId },
       },
     );
-    return 'skipped';
+    return { status: 'skipped', mediaId: existing._id };
   }
 
   const mediaDocId = existing?._id ?? new mongoose.Types.ObjectId();
@@ -106,7 +112,7 @@ async function processDriveFile(params: {
             driveModifiedTime,
           });
 
-    await MediaFile.findOneAndUpdate(
+    const saved = await MediaFile.findOneAndUpdate(
       { userId, googleAccountId, driveFileId: file.id },
       {
         $set: {
@@ -140,7 +146,7 @@ async function processDriveFile(params: {
       { upsert: true, new: true },
     );
 
-    return 'processed';
+    return { status: 'processed', mediaId: saved?._id ?? mediaDocId };
   } finally {
     await fsp.rm(tempFilePath, { force: true }).catch(() => undefined);
   }
@@ -177,7 +183,7 @@ async function refreshFolderCounts(folderId: mongoose.Types.ObjectId): Promise<v
   await LinkedFolder.updateOne({ _id: folderId }, { $set: { imageCount, videoCount } });
 }
 
-async function runInitialFolderSync(
+export async function runInitialFolderSync(
   account: IGoogleAccount,
   folder: ILinkedFolder,
   job: ISyncJob,
@@ -200,11 +206,23 @@ async function runInitialFolderSync(
     }
   }
 
-  const folderQueue: string[] = [folder.driveFolderId];
+  type QueueItem = {
+    driveFolderId: string;
+    firstLevelSubfolder?: { driveFolderId: string; name: string };
+  };
+
+  const folderQueue: QueueItem[] = [{ driveFolderId: folder.driveFolderId }];
   const visitedFolders = new Set<string>();
+  const firstLevelSubfoldersMap = new Map<string, string>();
+  const subfolderRootMap = new Map<string, string>();
+  const discoveredByFirstLevel = new Map<
+    string,
+    { name: string; mediaIds: mongoose.Types.ObjectId[] }
+  >();
 
   while (folderQueue.length > 0) {
-    const currentDriveFolderId = folderQueue.shift()!;
+    const currentItem = folderQueue.shift()!;
+    const currentDriveFolderId = currentItem.driveFolderId;
     if (visitedFolders.has(currentDriveFolderId)) continue;
     visitedFolders.add(currentDriveFolderId);
 
@@ -230,7 +248,25 @@ async function runInitialFolderSync(
 
       for (const entry of entries) {
         if (entry.mimeType === 'application/vnd.google-apps.folder' && entry.id) {
-          folderQueue.push(entry.id);
+          const isFirstLevel = currentDriveFolderId === folder.driveFolderId;
+          const firstLevelSubfolder = isFirstLevel
+            ? { driveFolderId: entry.id, name: entry.name || 'Untitled folder' }
+            : currentItem.firstLevelSubfolder;
+
+          if (isFirstLevel && firstLevelSubfolder) {
+            firstLevelSubfoldersMap.set(entry.id, firstLevelSubfolder.name);
+            if (!discoveredByFirstLevel.has(entry.id)) {
+              discoveredByFirstLevel.set(entry.id, {
+                name: firstLevelSubfolder.name,
+                mediaIds: [],
+              });
+            }
+          }
+          if (firstLevelSubfolder) {
+            subfolderRootMap.set(entry.id, firstLevelSubfolder.driveFolderId);
+          }
+
+          folderQueue.push({ driveFolderId: entry.id, firstLevelSubfolder });
         } else if (entry.id && entry.name && classifyDriveMedia(entry.mimeType, entry.name)) {
           mediaEntries.push(entry);
         }
@@ -242,7 +278,7 @@ async function runInitialFolderSync(
 
         await runWithConcurrency(mediaEntries, env.SYNC_CONCURRENCY, async (file) => {
           try {
-            await processDriveFile({
+            const result = await processDriveFile({
               drive,
               userId: folder.userId,
               googleAccountId: account._id,
@@ -250,6 +286,15 @@ async function runInitialFolderSync(
               file,
             });
             job.processedCount += 1;
+
+            if (result.mediaId && currentItem.firstLevelSubfolder) {
+              const bucket = discoveredByFirstLevel.get(
+                currentItem.firstLevelSubfolder.driveFolderId,
+              );
+              if (bucket) {
+                bucket.mediaIds.push(result.mediaId);
+              }
+            }
           } catch (err) {
             job.failedCount += 1;
             if (job.errorLogs.length < 50) {
@@ -271,13 +316,22 @@ async function runInitialFolderSync(
   }
 
   const subfolderDriveIds = Array.from(visitedFolders).filter((id) => id !== folder.driveFolderId);
+  const firstLevelSubfolders = Array.from(firstLevelSubfoldersMap.entries()).map(
+    ([driveFolderId, name]) => ({ driveFolderId, name }),
+  );
+  const subfolderRoots = Array.from(subfolderRootMap.entries()).map(
+    ([driveFolderId, firstLevelDriveFolderId]) => ({ driveFolderId, firstLevelDriveFolderId }),
+  );
 
+  await reconcileFolderAutoAlbums({ folder, discoveredByFirstLevel });
   await refreshFolderCounts(folder._id);
   await LinkedFolder.updateOne(
     { _id: folder._id },
     {
       $set: {
         subfolderDriveIds,
+        firstLevelSubfolders,
+        subfolderRoots,
         syncStatus: 'completed',
         lastSyncedAt: new Date(),
         lastError: undefined,
@@ -286,7 +340,7 @@ async function runInitialFolderSync(
   );
 }
 
-async function runIncrementalAccountSync(
+export async function runIncrementalAccountSync(
   account: IGoogleAccount,
   linkedFolders: ILinkedFolder[],
   job: ISyncJob,
@@ -302,12 +356,34 @@ async function runIncrementalAccountSync(
   }
 
   const folderByDriveId = new Map<string, ILinkedFolder>();
+  const folderByObjId = new Map<string, ILinkedFolder>();
+  const firstLevelNameByFolder = new Map<string, Map<string, string>>();
+  const rootBySubfolderByFolder = new Map<string, Map<string, string>>();
+
   for (const f of linkedFolders) {
+    const fKey = String(f._id);
+    folderByObjId.set(fKey, f);
     folderByDriveId.set(f.driveFolderId, f);
+
+    const firstLevelMap = new Map<string, string>();
+    for (const fl of f.firstLevelSubfolders || []) {
+      firstLevelMap.set(fl.driveFolderId, fl.name);
+      folderByDriveId.set(fl.driveFolderId, f);
+    }
+    firstLevelNameByFolder.set(fKey, firstLevelMap);
+
+    const rootMap = new Map<string, string>();
+    for (const sr of f.subfolderRoots || []) {
+      rootMap.set(sr.driveFolderId, sr.firstLevelDriveFolderId);
+      folderByDriveId.set(sr.driveFolderId, f);
+    }
+    rootBySubfolderByFolder.set(fKey, rootMap);
+
     for (const subId of f.subfolderDriveIds || []) {
       folderByDriveId.set(subId, f);
     }
   }
+
   let pageToken: string | undefined = account.changesStartPageToken;
   let newStartPageToken: string | undefined;
 
@@ -331,6 +407,33 @@ async function runIncrementalAccountSync(
           { userId: account.userId, googleAccountId: account._id, driveFileId: change.fileId },
           { $set: { isTrashedInDrive: true } },
         );
+
+        const owningFolder = folderByDriveId.get(change.fileId);
+        if (owningFolder && change.fileId !== owningFolder.driveFolderId) {
+          const fKey = String(owningFolder._id);
+          const firstLevelMap = firstLevelNameByFolder.get(fKey);
+          const rootMap = rootBySubfolderByFolder.get(fKey);
+          if (firstLevelMap?.has(change.fileId)) {
+            await deleteAutoSyncedAlbumBySource({
+              userId: account.userId,
+              linkedFolderId: owningFolder._id,
+              sourceDriveFolderId: change.fileId,
+            });
+            firstLevelMap.delete(change.fileId);
+          }
+          rootMap?.delete(change.fileId);
+          folderByDriveId.delete(change.fileId);
+          await LinkedFolder.updateOne(
+            { _id: owningFolder._id },
+            {
+              $pull: {
+                subfolderDriveIds: change.fileId,
+                firstLevelSubfolders: { driveFolderId: change.fileId },
+                subfolderRoots: { driveFolderId: change.fileId },
+              },
+            },
+          );
+        }
         continue;
       }
 
@@ -344,26 +447,64 @@ async function runIncrementalAccountSync(
         driveFileId: change.fileId,
       });
 
-      const targetFolder = matchingParent ? folderByDriveId.get(matchingParent) : undefined;
+      const targetFolder = matchingParent
+        ? folderByDriveId.get(matchingParent)
+        : existingMedia?.folderIds[0]
+          ? folderByObjId.get(String(existingMedia.folderIds[0]))
+          : undefined;
       const targetFolderId = targetFolder?._id ?? existingMedia?.folderIds[0];
 
       if (!targetFolderId) continue;
 
-      // Track newly created subfolders inside linked/shared folders
+      // Track newly created or renamed subfolders inside linked/shared folders
       if (file.mimeType === 'application/vnd.google-apps.folder' && file.id && targetFolder) {
+        const fKey = String(targetFolder._id);
+        const firstLevelMap = firstLevelNameByFolder.get(fKey)!;
+        const rootMap = rootBySubfolderByFolder.get(fKey)!;
         folderByDriveId.set(file.id, targetFolder);
+
+        if (matchingParent === targetFolder.driveFolderId) {
+          firstLevelMap.set(file.id, file.name);
+          rootMap.set(file.id, file.id);
+          await renameAutoSyncedAlbum({
+            userId: account.userId,
+            linkedFolderId: targetFolder._id,
+            sourceDriveFolderId: file.id,
+            title: file.name,
+          });
+        } else if (matchingParent) {
+          const firstLevelId = rootMap.get(matchingParent);
+          if (firstLevelId) {
+            rootMap.set(file.id, firstLevelId);
+          }
+        }
+
         await LinkedFolder.updateOne(
           { _id: targetFolder._id },
-          { $addToSet: { subfolderDriveIds: file.id } },
+          {
+            $addToSet: { subfolderDriveIds: file.id },
+            $set: {
+              firstLevelSubfolders: Array.from(firstLevelMap.entries()).map(
+                ([driveFolderId, name]) => ({ driveFolderId, name }),
+              ),
+              subfolderRoots: Array.from(rootMap.entries()).map(
+                ([driveFolderId, firstLevelDriveFolderId]) => ({
+                  driveFolderId,
+                  firstLevelDriveFolderId,
+                }),
+              ),
+            },
+          },
         );
         continue;
       }
 
       if (!classifyDriveMedia(file.mimeType, file.name)) continue;
 
+      const oldParentIds = existingMedia?.driveParentIds || [];
       job.totalDiscovered += 1;
       try {
-        await processDriveFile({
+        const result = await processDriveFile({
           drive,
           userId: account.userId,
           googleAccountId: account._id,
@@ -371,6 +512,18 @@ async function runIncrementalAccountSync(
           file,
         });
         job.processedCount += 1;
+
+        if (result.mediaId && targetFolder) {
+          const fKey = String(targetFolder._id);
+          await syncMediaItemAutoAlbumMembership({
+            folder: targetFolder,
+            mediaId: result.mediaId,
+            oldParentIds,
+            newParentIds: file.parents || [],
+            rootBySubfolderId: rootBySubfolderByFolder.get(fKey) || new Map(),
+            firstLevelNameById: firstLevelNameByFolder.get(fKey) || new Map(),
+          });
+        }
       } catch (err) {
         job.failedCount += 1;
         if (job.errorLogs.length < 50) {
@@ -434,8 +587,13 @@ export async function enqueueUserSync(
     const account = await GoogleAccount.findOne({ _id: accountId, userId: userObjId });
     if (!account || account.status !== 'active') continue;
 
-    const needsInitial = acctFolders.filter((f) => !f.lastSyncedAt || options.fullRescan);
-    const incremental = acctFolders.filter((f) => f.lastSyncedAt && !options.fullRescan);
+    const needsInitial = acctFolders.filter(
+      (f) =>
+        !f.lastSyncedAt ||
+        options.fullRescan ||
+        (f.subfolderDriveIds.length > 0 && (!f.firstLevelSubfolders || f.firstLevelSubfolders.length === 0)),
+    );
+    const incremental = acctFolders.filter((f) => !needsInitial.includes(f));
 
     for (const folder of needsInitial) {
       const job = await SyncJob.create({

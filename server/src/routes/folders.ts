@@ -14,6 +14,10 @@ import { LinkedFolder } from '../models/LinkedFolder.js';
 import { Space } from '../models/Space.js';
 import { User } from '../models/User.js';
 import { listDriveFolders } from '../services/driveClient.js';
+import {
+  deleteAutoSyncedAlbumsForFolders,
+  syncAutoAlbumsSpace,
+} from '../services/autoAlbums.js';
 import { assertSpaceMembership } from '../services/spaceAccess.js';
 import { recordAuditLog } from '../utils/audit.js';
 import { enqueueUserSync } from '../workers/syncWorker.js';
@@ -286,6 +290,13 @@ router.patch('/:id', async (req, res, next) => {
     }
 
     await folder.save();
+    if (data.spaceId !== undefined) {
+      await syncAutoAlbumsSpace({
+        userId: req.user!.id,
+        linkedFolderId: folder._id,
+        spaceId: folder.spaceId,
+      });
+    }
     const account = await GoogleAccount.findById(folder.googleAccountId).select('email').lean();
 
     res.json({ folder: folder.toDTO(account?.email, spaceName) });
@@ -308,6 +319,7 @@ router.delete('/:id', async (req, res, next) => {
     }
 
     const folderObjectId = folder._id;
+    await deleteAutoSyncedAlbumsForFolders(req.user!.id, [folderObjectId]);
     await LinkedFolder.deleteOne({ _id: folderObjectId, userId: req.user!.id });
 
     // Remove this folder reference from indexed media, and clean up orphaned media + references

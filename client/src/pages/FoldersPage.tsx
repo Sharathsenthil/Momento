@@ -94,6 +94,7 @@ export function FoldersPage() {
     } else if (wasSyncingRef.current) {
       wasSyncingRef.current = false;
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
       queryClient.invalidateQueries({ queryKey: ['media-facets'] });
@@ -126,6 +127,7 @@ export function FoldersPage() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['spaces'] });
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
       queryClient.invalidateQueries({ queryKey: ['media-facets'] });
@@ -138,6 +140,7 @@ export function FoldersPage() {
     mutationFn: (id: string) => apiFetch(`/api/folders/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['spaces'] });
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });

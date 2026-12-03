@@ -2,6 +2,16 @@ import mongoose, { Schema, type Document } from 'mongoose';
 
 export type FolderSyncStatus = 'idle' | 'syncing' | 'completed' | 'error';
 
+export interface IFirstLevelSubfolder {
+  driveFolderId: string;
+  name: string;
+}
+
+export interface ISubfolderRootMapping {
+  driveFolderId: string;
+  firstLevelDriveFolderId: string;
+}
+
 export interface ILinkedFolder extends Document {
   userId: mongoose.Types.ObjectId;
   googleAccountId: mongoose.Types.ObjectId;
@@ -11,6 +21,8 @@ export interface ILinkedFolder extends Document {
   parentDriveFolderId?: string;
   spaceId?: mongoose.Types.ObjectId;
   subfolderDriveIds: string[];
+  firstLevelSubfolders: IFirstLevelSubfolder[];
+  subfolderRoots: ISubfolderRootMapping[];
   syncEnabled: boolean;
   syncStatus: FolderSyncStatus;
   lastSyncedAt?: Date;
@@ -54,6 +66,30 @@ const linkedFolderSchema = new Schema<ILinkedFolder>(
     parentDriveFolderId: { type: String },
     spaceId: { type: Schema.Types.ObjectId, ref: 'Space', index: true },
     subfolderDriveIds: { type: [String], default: [] },
+    firstLevelSubfolders: {
+      type: [
+        new Schema<IFirstLevelSubfolder>(
+          {
+            driveFolderId: { type: String, required: true },
+            name: { type: String, required: true, trim: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    subfolderRoots: {
+      type: [
+        new Schema<ISubfolderRootMapping>(
+          {
+            driveFolderId: { type: String, required: true },
+            firstLevelDriveFolderId: { type: String, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     syncEnabled: { type: Boolean, default: true },
     syncStatus: {
       type: String,

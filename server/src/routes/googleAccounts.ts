@@ -17,6 +17,7 @@ import {
   createDriveOAuthClient,
   revokeGoogleToken,
 } from '../services/googleOAuth.js';
+import { deleteAutoSyncedAlbumsForFolders } from '../services/autoAlbums.js';
 import { recordAuditLog } from '../utils/audit.js';
 import { decryptToken, encryptToken, generateRandomToken } from '../utils/crypto.js';
 
@@ -181,7 +182,17 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
       // Proceed with local credential removal even if decryption/revoke fails
     }
 
-    // Cascade remove linked folders, indexed metadata, favorites, album items, & cached previews
+    // Cascade remove linked folders, auto-synced albums, indexed metadata, favorites, album items, & cached previews
+    const accountFolders = await LinkedFolder.find({
+      userId: req.user!.id,
+      googleAccountId: account._id,
+    })
+      .select('_id')
+      .lean();
+    await deleteAutoSyncedAlbumsForFolders(
+      req.user!.id,
+      accountFolders.map((f) => f._id),
+    );
     await LinkedFolder.deleteMany({ userId: req.user!.id, googleAccountId: account._id });
     if (mongoose.connection.models.MediaFile) {
       const MediaFile = mongoose.connection.models.MediaFile;

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowLeftRight, Edit3, Loader2, Trash2 } from 'lucide-react';
 import { MediaViewerModal } from '@/components/viewer/MediaViewerModal';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { apiFetch } from '@/lib/api';
@@ -14,6 +15,7 @@ interface AlbumDetailResponse {
     title: string;
     description?: string;
     itemCount: number;
+    isAutoSynced?: boolean;
   };
   items: MediaFileItem[];
 }
@@ -119,6 +121,11 @@ export function AlbumDetailPage() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-2xl font-semibold tracking-tight">{album.title}</h1>
+                {album.isAutoSynced && (
+                  <Badge variant="secondary" className="text-[11px]">
+                    Synced from subfolder
+                  </Badge>
+                )}
                 <Button
                   variant="ghost"
                   size="icon"

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderOpen, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -21,6 +22,7 @@ interface AlbumCard {
   description?: string;
   coverMediaId?: string;
   itemCount: number;
+  isAutoSynced?: boolean;
   updatedAt: string;
 }
 
@@ -149,7 +151,14 @@ export function AlbumsPage() {
               </Link>
               <CardContent className="p-3.5 flex items-start justify-between gap-2">
                 <Link to={`/albums/${album.id}`} className="min-w-0 flex-1">
-                  <div className="font-medium truncate">{album.title}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium truncate">{album.title}</span>
+                    {album.isAutoSynced && (
+                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">
+                        Folder
+                      </Badge>
+                    )}
+                  </div>
                   <div className="text-xs text-muted-foreground">
                     {album.itemCount} {album.itemCount === 1 ? 'item' : 'items'}
                   </div>
