@@ -156,13 +156,23 @@ export function FoldersPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Folders</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Linked Drive Folders</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Manage Google Drive folders and control which spaces can see them.
+            Link folders from your connected Google accounts and control sharing visibility.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {folders.length > 0 && (
+            <Button
+              variant="outline"
+              disabled={triggerSyncMutation.isPending || syncStatus?.isSyncing}
+              onClick={() => triggerSyncMutation.mutate({})}
+            >
+              <RefreshCw className={cn('h-4 w-4', syncStatus?.isSyncing && 'animate-spin')} />
+              {syncStatus?.isSyncing ? 'Syncing...' : 'Sync All Folders'}
+            </Button>
+          )}
           {accounts.length > 0 ? (
             <Button onClick={() => setPickerOpen(true)}>
               <FolderPlus className="h-4 w-4" />
@@ -172,40 +182,10 @@ export function FoldersPage() {
             <Button asChild>
               <Link to="/accounts">
                 <Cloud className="h-4 w-4" />
-                Connect Google Account
+                Connect Google Account First
               </Link>
             </Button>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" aria-label="Advanced folder options">
-                <MoreVertical className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              {folders.length > 0 && (
-                <DropdownMenuItem
-                  disabled={triggerSyncMutation.isPending || syncStatus?.isSyncing}
-                  onClick={() => triggerSyncMutation.mutate({})}
-                >
-                  <RefreshCw className={cn('h-4 w-4', syncStatus?.isSyncing && 'animate-spin')} />
-                  <span>{syncStatus?.isSyncing ? 'Syncing...' : 'Sync All Folders'}</span>
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem asChild>
-                <Link to="/accounts">
-                  <Cloud className="h-4 w-4" />
-                  <span>Connected Accounts</span>
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/settings">
-                  <Info className="h-4 w-4" />
-                  <span>Sync Settings</span>
-                </Link>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
       </div>
 
@@ -306,6 +286,7 @@ export function FoldersPage() {
                     )}
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span>{folder.googleAccountEmail || 'Google Account'}</span>
                       <span className="inline-flex items-center gap-1">
                         <ImageIcon className="h-3.5 w-3.5" /> {folder.imageCount} photos
                       </span>
@@ -337,7 +318,7 @@ export function FoldersPage() {
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-2 pt-2.5 border-t sm:border-t-0 sm:pt-0 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 pt-2.5 border-t sm:border-t-0 sm:pt-0 shrink-0">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -395,6 +376,17 @@ export function FoldersPage() {
                         ))}
                       </DropdownMenuContent>
                     </DropdownMenu>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      disabled={triggerSyncMutation.isPending}
+                      onClick={() => triggerSyncMutation.mutate({ folderId: folder.id })}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Sync
+                    </Button>
 
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>

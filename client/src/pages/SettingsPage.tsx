@@ -1,17 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  Cloud,
-  Loader2,
-  RefreshCw,
-  Shield,
-  Trash2,
-  User,
-} from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Loader2, Shield, Trash2, User } from 'lucide-react';
 import { AppLockSettingsCard } from '@/components/security/AppLockSettingsCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -47,7 +37,7 @@ export function SettingsPage() {
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAuditLogs, setShowAuditLogs] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -82,15 +72,6 @@ export function SettingsPage() {
     },
     onError: (err) => {
       setErrorBanner(err instanceof ApiError ? err.message : 'Failed to update profile');
-    },
-  });
-
-  const triggerSyncMutation = useMutation({
-    mutationFn: () => apiFetch('/api/sync/trigger', { method: 'POST', body: JSON.stringify({}) }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['sync-status'] });
-      queryClient.invalidateQueries({ queryKey: ['folders'] });
-      setSavedBanner('Background Google Drive sync started.');
     },
   });
 
@@ -238,127 +219,87 @@ export function SettingsPage() {
       <Card>
         <button
           type="button"
-          onClick={() => setShowAdvanced((v) => !v)}
-          aria-expanded={showAdvanced}
+          onClick={() => setShowAuditLogs((v) => !v)}
+          aria-expanded={showAuditLogs}
           className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left transition-colors hover:bg-muted/30"
         >
-          <div>
-            <div className="text-base font-semibold leading-none tracking-tight">
-              Advanced, Sync &amp; Security
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              Connected accounts, manual sync, security activity log, and account deletion.
+          <div className="flex items-start gap-2.5">
+            <Shield className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
+            <div>
+              <div className="text-base font-semibold leading-none tracking-tight">
+                Recent Security &amp; Account Activity
+              </div>
+              <div className="text-xs text-muted-foreground mt-1">
+                Audit trail for authentication, Drive connections, security lock, and profile
+                updates.
+              </div>
             </div>
           </div>
           <ChevronDown
             className={cn(
               'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200',
-              showAdvanced && 'rotate-180',
+              showAuditLogs && 'rotate-180',
             )}
           />
         </button>
+
+        {showAuditLogs && (
+          <CardContent className="border-t pt-4">
+            <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
+              {(auditQuery.data?.logs ?? []).map((log) => (
+                <div
+                  key={log._id}
+                  className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2"
+                >
+                  <span className="font-mono font-medium">{log.action}</span>
+                  <span className="text-muted-foreground">
+                    {new Date(log.createdAt).toLocaleString()}
+                  </span>
+                </div>
+              ))}
+              {auditQuery.data?.logs.length === 0 && (
+                <div className="text-muted-foreground">No audit events recorded yet.</div>
+              )}
+            </div>
+          </CardContent>
+        )}
       </Card>
 
-      {showAdvanced && (
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Cloud className="h-4 w-4" />
-                Drive Accounts &amp; Manual Sync
-              </CardTitle>
-              <CardDescription>
-                Manage connected Google accounts or trigger an incremental Drive sync now.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-wrap gap-2">
-              <Button asChild variant="outline" size="sm">
-                <Link to="/accounts">
-                  <Cloud className="h-4 w-4" />
-                  Connected Accounts
-                </Link>
-              </Button>
+      <Card className="border-destructive/40">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base text-destructive">
+            <AlertTriangle className="h-4 w-4" />
+            Delete Momento Account
+          </CardTitle>
+          <CardDescription>
+            Removes your Momento profile, encrypted Google OAuth tokens, indexed metadata, albums,
+            and cached thumbnails. Your original photos and folders in Google Drive are never
+            deleted.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!confirmDelete ? (
+            <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
+              <Trash2 className="h-4 w-4" />
+              Delete Account
+            </Button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
               <Button
-                variant="outline"
-                size="sm"
-                disabled={triggerSyncMutation.isPending}
-                onClick={() => triggerSyncMutation.mutate()}
+                variant="destructive"
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate()}
               >
-                <RefreshCw
-                  className={cn('h-4 w-4', triggerSyncMutation.isPending && 'animate-spin')}
-                />
-                Sync All Folders Now
+                {deleteMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Confirm Permanent Deletion
               </Button>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Shield className="h-4 w-4" />
-                Recent Security & Account Activity
-              </CardTitle>
-              <CardDescription>
-                Audit trail for authentication, Drive connections, and profile updates.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
-                {(auditQuery.data?.logs ?? []).map((log) => (
-                  <div
-                    key={log._id}
-                    className="flex items-center justify-between rounded-lg border bg-muted/30 px-3 py-2"
-                  >
-                    <span className="font-mono font-medium">{log.action}</span>
-                    <span className="text-muted-foreground">
-                      {new Date(log.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-                ))}
-                {auditQuery.data?.logs.length === 0 && (
-                  <div className="text-muted-foreground">No audit events recorded yet.</div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-destructive/40">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base text-destructive">
-                <AlertTriangle className="h-4 w-4" />
-                Delete Momento Account
-              </CardTitle>
-              <CardDescription>
-                Removes your Momento profile, encrypted Google OAuth tokens, indexed metadata,
-                albums, and cached thumbnails. Your original photos and folders in Google Drive are
-                never deleted.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!confirmDelete ? (
-                <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 className="h-4 w-4" />
-                  Delete Account
-                </Button>
-              ) : (
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="destructive"
-                    disabled={deleteMutation.isPending}
-                    onClick={() => deleteMutation.mutate()}
-                  >
-                    {deleteMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Confirm Permanent Deletion
-                  </Button>
-                  <Button variant="outline" onClick={() => setConfirmDelete(false)}>
-                    Cancel
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
+              <Button variant="outline" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
