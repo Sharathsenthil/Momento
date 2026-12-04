@@ -19,6 +19,7 @@ import {
   renameAutoSyncedAlbum,
   syncMediaItemAutoAlbumMembership,
 } from '../services/autoAlbums.js';
+import { enqueueBackgroundGeocoding, stopBackgroundGeocoding } from '../services/geocoder.js';
 import { classifyDriveMedia } from '../services/mediaTypes.js';
 import {
   extractImageMetadataAndThumb,
@@ -26,16 +27,42 @@ import {
 } from '../services/metadataExtractor.js';
 
 const activeUserSyncs = new Set<string>();
+const enqueueLocks = new Map<string, Promise<ISyncJob[]>>();
+const runningJobControllers = new Map<
+  string,
+  {
+    userId: string;
+    googleAccountId: string;
+    linkedFolderId?: string;
+    controller: AbortController;
+    donePromise: Promise<void>;
+  }
+>();
 let schedulerTimer: NodeJS.Timeout | null = null;
 let recoveryTimer: NodeJS.Timeout | null = null;
 const MAX_SYNC_RECOVERY_ATTEMPTS = 2;
 const MAX_SYNC_DOWNLOAD_BYTES = 250 * 1024 * 1024;
 
+export class SyncCancelledError extends Error {
+  constructor(message = 'Sync cancelled') {
+    super(message);
+    this.name = 'SyncCancelledError';
+  }
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new SyncCancelledError('Sync cancelled because folder or account was removed');
+  }
+}
+
 async function downloadDriveFileToTemp(
   drive: drive_v3.Drive,
   fileId: string,
   destPath: string,
+  signal?: AbortSignal,
 ): Promise<void> {
+  throwIfAborted(signal);
   await fsp.mkdir(path.dirname(destPath), { recursive: true });
   const response = await withRetry(() =>
     drive.files.get(
@@ -43,7 +70,21 @@ async function downloadDriveFileToTemp(
       { responseType: 'stream' },
     ),
   );
-  await pipeline(response.data as NodeJS.ReadableStream, fs.createWriteStream(destPath));
+  throwIfAborted(signal);
+  try {
+    if (signal) {
+      await pipeline(response.data as NodeJS.ReadableStream, fs.createWriteStream(destPath), {
+        signal,
+      });
+    } else {
+      await pipeline(response.data as NodeJS.ReadableStream, fs.createWriteStream(destPath));
+    }
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new SyncCancelledError('Sync download cancelled');
+    }
+    throw err;
+  }
 }
 
 async function processDriveFile(params: {
@@ -52,8 +93,14 @@ async function processDriveFile(params: {
   googleAccountId: mongoose.Types.ObjectId;
   folderId: mongoose.Types.ObjectId;
   file: drive_v3.Schema$File;
-}): Promise<{ status: 'processed' | 'skipped' | 'unsupported'; mediaId?: mongoose.Types.ObjectId }> {
-  const { drive, userId, googleAccountId, folderId, file } = params;
+  signal?: AbortSignal;
+}): Promise<{
+  status: 'processed' | 'skipped' | 'unsupported';
+  mediaId?: mongoose.Types.ObjectId;
+  hasUnresolvedGps?: boolean;
+}> {
+  const { drive, userId, googleAccountId, folderId, file, signal } = params;
+  throwIfAborted(signal);
   if (!file.id || !file.name) return { status: 'unsupported' };
 
   const classified = classifyDriveMedia(file.mimeType, file.name);
@@ -120,7 +167,8 @@ async function processDriveFile(params: {
         thumbnailGenerated: false,
       };
     } else {
-      await downloadDriveFileToTemp(drive, file.id, tempFilePath);
+      await downloadDriveFileToTemp(drive, file.id, tempFilePath, signal);
+      throwIfAborted(signal);
 
       extracted =
         classified.mediaType === 'image'
@@ -129,6 +177,7 @@ async function processDriveFile(params: {
               thumbnailOutputPath: thumbPath,
               driveCreatedTime,
               driveModifiedTime,
+              skipGeocoding: true,
             })
           : await extractVideoMetadataAndThumb({
               sourcePath: tempFilePath,
@@ -137,6 +186,8 @@ async function processDriveFile(params: {
               driveModifiedTime,
             });
     }
+
+    throwIfAborted(signal);
 
     const saved = await MediaFile.findOneAndUpdate(
       { userId, googleAccountId, driveFileId: file.id },
@@ -174,7 +225,16 @@ async function processDriveFile(params: {
       .select('_id')
       .lean();
 
-    return { status: 'processed', mediaId: saved?._id ?? mediaDocId };
+    return {
+      status: 'processed',
+      mediaId: saved?._id ?? mediaDocId,
+      hasUnresolvedGps: Boolean(
+        extracted.gps &&
+          !extracted.gps.city &&
+          !extracted.gps.country &&
+          !extracted.gps.locationName,
+      ),
+    };
   } finally {
     await fsp.rm(tempFilePath, { force: true }).catch(() => undefined);
   }
@@ -215,8 +275,11 @@ export async function runInitialFolderSync(
   account: IGoogleAccount,
   folder: ILinkedFolder,
   job: ISyncJob,
+  signal?: AbortSignal,
 ): Promise<void> {
+  throwIfAborted(signal);
   const { drive } = await getDriveClientForAccount(account);
+  throwIfAborted(signal);
 
   await LinkedFolder.updateOne(
     { _id: folder._id },
@@ -250,6 +313,7 @@ export async function runInitialFolderSync(
   const liveAlbumIdByFirstLevel = new Map<string, mongoose.Types.ObjectId>();
 
   while (folderQueue.length > 0) {
+    throwIfAborted(signal);
     const currentItem = folderQueue.shift()!;
     const currentDriveFolderId = currentItem.driveFolderId;
     if (visitedFolders.has(currentDriveFolderId)) continue;
@@ -260,6 +324,7 @@ export async function runInitialFolderSync(
     job.checkpointPageToken = undefined;
 
     do {
+      throwIfAborted(signal);
       const listRes = await withRetry(() =>
         drive.files.list({
           q: `'${currentDriveFolderId.replace(/'/g, "\\'")}' in parents and trashed = false`,
@@ -306,7 +371,9 @@ export async function runInitialFolderSync(
         await job.save();
 
         const batchMediaIds: mongoose.Types.ObjectId[] = [];
+        let batchHasUnresolvedGps = false;
         await runWithConcurrency(mediaEntries, env.SYNC_CONCURRENCY, async (file) => {
+          throwIfAborted(signal);
           try {
             const result = await processDriveFile({
               drive,
@@ -314,8 +381,12 @@ export async function runInitialFolderSync(
               googleAccountId: account._id,
               folderId: folder._id,
               file,
+              signal,
             });
             job.processedCount += 1;
+            if (result.hasUnresolvedGps) {
+              batchHasUnresolvedGps = true;
+            }
 
             if (result.mediaId && currentItem.firstLevelSubfolder) {
               batchMediaIds.push(result.mediaId);
@@ -327,6 +398,9 @@ export async function runInitialFolderSync(
               }
             }
           } catch (err) {
+            if (err instanceof SyncCancelledError || signal?.aborted) {
+              throw err;
+            }
             job.failedCount += 1;
             if (job.errorLogs.length < 50) {
               job.errorLogs.push({
@@ -338,6 +412,12 @@ export async function runInitialFolderSync(
             }
           }
         });
+
+        throwIfAborted(signal);
+
+        if (batchHasUnresolvedGps) {
+          enqueueBackgroundGeocoding(String(folder.userId));
+        }
 
         // Create/populate the 1st-level subfolder album live as batches complete
         if (currentItem.firstLevelSubfolder && batchMediaIds.length > 0) {
@@ -368,6 +448,8 @@ export async function runInitialFolderSync(
     } while (pageToken);
   }
 
+  throwIfAborted(signal);
+
   const subfolderDriveIds = Array.from(visitedFolders).filter((id) => id !== folder.driveFolderId);
   const firstLevelSubfolders = Array.from(firstLevelSubfoldersMap.entries()).map(
     ([driveFolderId, name]) => ({ driveFolderId, name }),
@@ -391,20 +473,32 @@ export async function runInitialFolderSync(
       },
     },
   );
+  enqueueBackgroundGeocoding(String(folder.userId));
 }
 
 export async function runIncrementalAccountSync(
   account: IGoogleAccount,
   linkedFolders: ILinkedFolder[],
   job: ISyncJob,
+  signal?: AbortSignal,
 ): Promise<void> {
+  throwIfAborted(signal);
   const { drive } = await getDriveClientForAccount(account);
+  throwIfAborted(signal);
   if (!account.changesStartPageToken) {
     const startRes = await withRetry(() =>
       drive.changes.getStartPageToken({ supportsAllDrives: true }),
     );
     account.changesStartPageToken = startRes.data.startPageToken || undefined;
+    account.lastSyncedAt = new Date();
     await account.save();
+    for (const lf of linkedFolders) {
+      await refreshFolderCounts(lf._id);
+      await LinkedFolder.updateOne(
+        { _id: lf._id, syncStatus: { $ne: 'syncing' } },
+        { $set: { syncStatus: 'completed', lastSyncedAt: new Date() } },
+      );
+    }
     return;
   }
 
@@ -439,8 +533,10 @@ export async function runIncrementalAccountSync(
 
   let pageToken: string | undefined = account.changesStartPageToken;
   let newStartPageToken: string | undefined;
+  let hasUnresolvedGps = false;
 
   do {
+    throwIfAborted(signal);
     const changesRes = await withRetry(() =>
       drive.changes.list({
         pageToken: pageToken!,
@@ -453,6 +549,7 @@ export async function runIncrementalAccountSync(
     );
 
     for (const change of changesRes.data.changes || []) {
+      throwIfAborted(signal);
       if (!change.fileId) continue;
 
       if (change.removed || change.file?.trashed) {
@@ -565,8 +662,12 @@ export async function runIncrementalAccountSync(
           googleAccountId: account._id,
           folderId: targetFolderId,
           file,
+          signal,
         });
         job.processedCount += 1;
+        if (result.hasUnresolvedGps) {
+          hasUnresolvedGps = true;
+        }
 
         if (result.mediaId && targetFolder) {
           const fKey = String(targetFolder._id);
@@ -580,6 +681,9 @@ export async function runIncrementalAccountSync(
           });
         }
       } catch (err) {
+        if (err instanceof SyncCancelledError || signal?.aborted) {
+          throw err;
+        }
         job.failedCount += 1;
         if (job.errorLogs.length < 50) {
           job.errorLogs.push({
@@ -599,6 +703,8 @@ export async function runIncrementalAccountSync(
     await job.save();
   } while (pageToken);
 
+  throwIfAborted(signal);
+
   if (newStartPageToken) {
     account.changesStartPageToken = newStartPageToken;
   }
@@ -608,9 +714,12 @@ export async function runIncrementalAccountSync(
   for (const lf of linkedFolders) {
     await refreshFolderCounts(lf._id);
     await LinkedFolder.updateOne(
-      { _id: lf._id },
+      { _id: lf._id, syncStatus: { $ne: 'syncing' } },
       { $set: { syncStatus: 'completed', lastSyncedAt: new Date() } },
     );
+  }
+  if (hasUnresolvedGps) {
+    enqueueBackgroundGeocoding(String(account.userId));
   }
 }
 
@@ -618,15 +727,51 @@ export async function enqueueUserSync(
   userId: string,
   options: { folderId?: string; fullRescan?: boolean } = {},
 ): Promise<ISyncJob[]> {
+  const prevLock = enqueueLocks.get(userId) || Promise.resolve([]);
+  const nextLock = prevLock
+    .catch(() => [])
+    .then(() => enqueueUserSyncInternal(userId, options));
+  enqueueLocks.set(userId, nextLock);
+  try {
+    return await nextLock;
+  } finally {
+    if (enqueueLocks.get(userId) === nextLock) {
+      enqueueLocks.delete(userId);
+    }
+  }
+}
+
+async function enqueueUserSyncInternal(
+  userId: string,
+  options: { folderId?: string; fullRescan?: boolean } = {},
+): Promise<ISyncJob[]> {
+  if (!mongoose.isValidObjectId(userId)) return [];
   const userObjId = new mongoose.Types.ObjectId(userId);
   const folderFilter: Record<string, unknown> = { userId: userObjId, syncEnabled: true };
-  if (options.folderId && mongoose.isValidObjectId(options.folderId)) {
+  if (options.folderId !== undefined) {
+    if (!mongoose.isValidObjectId(options.folderId)) {
+      return [];
+    }
     folderFilter._id = new mongoose.Types.ObjectId(options.folderId);
     delete folderFilter.syncEnabled;
   }
 
   const folders = await LinkedFolder.find(folderFilter);
   if (folders.length === 0) return [];
+
+  const activeJobs = await SyncJob.find({
+    userId: userObjId,
+    status: { $in: ['queued', 'running'] },
+  })
+    .select('googleAccountId linkedFolderId')
+    .lean();
+
+  const activeFolderIds = new Set(
+    activeJobs.filter((j) => j.linkedFolderId).map((j) => String(j.linkedFolderId)),
+  );
+  const activeIncrementalAccounts = new Set(
+    activeJobs.filter((j) => !j.linkedFolderId).map((j) => String(j.googleAccountId)),
+  );
 
   const createdJobs: ISyncJob[] = [];
   const foldersByAccount = new Map<string, ILinkedFolder[]>();
@@ -648,9 +793,14 @@ export async function enqueueUserSync(
         options.fullRescan ||
         (f.subfolderDriveIds.length > 0 && (!f.firstLevelSubfolders || f.firstLevelSubfolders.length === 0)),
     );
-    const incremental = acctFolders.filter((f) => !needsInitial.includes(f));
+    const incremental = acctFolders.filter(
+      (f) => !needsInitial.includes(f) && !activeFolderIds.has(String(f._id)),
+    );
 
     for (const folder of needsInitial) {
+      if (activeFolderIds.has(String(folder._id))) {
+        continue;
+      }
       const job = await SyncJob.create({
         userId: userObjId,
         googleAccountId: account._id,
@@ -658,21 +808,23 @@ export async function enqueueUserSync(
         type: options.fullRescan ? 'manual' : 'initial',
         status: 'queued',
       });
+      activeFolderIds.add(String(folder._id));
       createdJobs.push(job);
     }
 
-    if (incremental.length > 0) {
+    if (incremental.length > 0 && !activeIncrementalAccounts.has(accountId)) {
       const job = await SyncJob.create({
         userId: userObjId,
         googleAccountId: account._id,
         type: 'incremental',
         status: 'queued',
       });
+      activeIncrementalAccounts.add(accountId);
       createdJobs.push(job);
     }
   }
 
-  if (createdJobs.length > 0 && !activeUserSyncs.has(userId)) {
+  if (createdJobs.length > 0 && !activeUserSyncs.has(userId) && process.env.NODE_ENV !== 'test') {
     activeUserSyncs.add(userId);
     void processQueuedJobsForUser(userId).finally(() => {
       activeUserSyncs.delete(userId);
@@ -680,6 +832,50 @@ export async function enqueueUserSync(
   }
 
   return createdJobs;
+}
+
+export async function cancelSyncForFolder(folderId: string): Promise<void> {
+  if (mongoose.isValidObjectId(folderId)) {
+    await SyncJob.deleteMany({
+      linkedFolderId: new mongoose.Types.ObjectId(folderId),
+      status: 'queued',
+    });
+  }
+
+  const runningMatches = Array.from(runningJobControllers.values()).filter(
+    (entry) => entry.linkedFolderId === folderId,
+  );
+  if (runningMatches.length === 0) return;
+
+  for (const entry of runningMatches) {
+    entry.controller.abort();
+  }
+  await Promise.race([
+    Promise.allSettled(runningMatches.map((entry) => entry.donePromise)),
+    new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+  ]);
+}
+
+export async function cancelSyncForAccount(accountId: string): Promise<void> {
+  if (mongoose.isValidObjectId(accountId)) {
+    await SyncJob.deleteMany({
+      googleAccountId: new mongoose.Types.ObjectId(accountId),
+      status: 'queued',
+    });
+  }
+
+  const runningMatches = Array.from(runningJobControllers.values()).filter(
+    (entry) => entry.googleAccountId === accountId,
+  );
+  if (runningMatches.length === 0) return;
+
+  for (const entry of runningMatches) {
+    entry.controller.abort();
+  }
+  await Promise.race([
+    Promise.allSettled(runningMatches.map((entry) => entry.donePromise)),
+    new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+  ]);
 }
 
 async function processQueuedJobsForUser(userId: string): Promise<void> {
@@ -698,6 +894,20 @@ async function processQueuedJobsForUser(userId: string): Promise<void> {
       `[sync] Starting ${job.type} job ${String(job._id)} for user ${userId} (recoveryAttempt=${job.recoveryAttempts || 0})`,
     );
 
+    const jobIdStr = String(job._id);
+    const controller = new AbortController();
+    let resolveDone!: () => void;
+    const donePromise = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    runningJobControllers.set(jobIdStr, {
+      userId,
+      googleAccountId: String(job.googleAccountId),
+      linkedFolderId: job.linkedFolderId ? String(job.linkedFolderId) : undefined,
+      controller,
+      donePromise,
+    });
+
     try {
       const account = await GoogleAccount.findOne({
         _id: job.googleAccountId,
@@ -713,45 +923,69 @@ async function processQueuedJobsForUser(userId: string): Promise<void> {
           userId: userObjId,
         });
         if (folder) {
-          await runInitialFolderSync(account, folder, job);
+          await runInitialFolderSync(account, folder, job, controller.signal);
+        } else {
+          throw new SyncCancelledError('Linked folder no longer exists');
         }
       } else {
+        const activeFolderJobs = await SyncJob.find({
+          userId: userObjId,
+          googleAccountId: account._id,
+          linkedFolderId: { $ne: null },
+          status: { $in: ['queued', 'running'] },
+        })
+          .select('linkedFolderId')
+          .lean();
+        const busyFolderIds = activeFolderJobs.map((j) => j.linkedFolderId);
         const folders = await LinkedFolder.find({
           userId: userObjId,
           googleAccountId: account._id,
           syncEnabled: true,
+          lastSyncedAt: { $ne: null },
+          ...(busyFolderIds.length > 0 ? { _id: { $nin: busyFolderIds } } : {}),
         });
         if (folders.length > 0) {
-          await runIncrementalAccountSync(account, folders, job);
+          await runIncrementalAccountSync(account, folders, job, controller.signal);
         }
       }
 
-      job.status = 'completed';
-      job.completedAt = new Date();
-      await job.save();
-      console.log(
-        `[sync] Completed job ${String(job._id)}: processed=${job.processedCount}, failed=${job.failedCount}`,
-      );
-    } catch (err) {
-      job.status = 'failed';
-      job.completedAt = new Date();
-      job.errorLogs.push({ message: (err as Error).message, at: new Date() });
-      await job.save();
-      console.error(`[sync] Failed job ${String(job._id)}:`, (err as Error).message);
-
-      if (job.linkedFolderId) {
-        await LinkedFolder.updateOne(
-          { _id: job.linkedFolderId },
-          { $set: { syncStatus: 'error', lastError: (err as Error).message } },
+      if (controller.signal.aborted) {
+        await SyncJob.deleteOne({ _id: job._id }).catch(() => undefined);
+      } else {
+        job.status = 'completed';
+        job.completedAt = new Date();
+        await job.save();
+        console.log(
+          `[sync] Completed job ${String(job._id)}: processed=${job.processedCount}, failed=${job.failedCount}`,
         );
       }
+    } catch (err) {
+      if (err instanceof SyncCancelledError || controller.signal.aborted) {
+        await SyncJob.deleteOne({ _id: job._id }).catch(() => undefined);
+        console.log(`[sync] Cancelled job ${String(job._id)}`);
+      } else {
+        job.status = 'failed';
+        job.completedAt = new Date();
+        job.errorLogs.push({ message: (err as Error).message, at: new Date() });
+        await job.save();
+        console.error(`[sync] Failed job ${String(job._id)}:`, (err as Error).message);
+
+        if (job.linkedFolderId) {
+          await LinkedFolder.updateOne(
+            { _id: job.linkedFolderId },
+            { $set: { syncStatus: 'error', lastError: (err as Error).message } },
+          );
+        }
+      }
+    } finally {
+      runningJobControllers.delete(jobIdStr);
+      resolveDone();
     }
   }
 }
 
 export async function recoverInterruptedSyncJobs(): Promise<void> {
   const interrupted = await SyncJob.find({ status: 'running' });
-  if (interrupted.length === 0) return;
 
   const exhausted = interrupted.filter((j) => (j.recoveryAttempts || 0) >= MAX_SYNC_RECOVERY_ATTEMPTS);
   const recoverable = interrupted.filter((j) => (j.recoveryAttempts || 0) < MAX_SYNC_RECOVERY_ATTEMPTS);
@@ -778,32 +1012,41 @@ export async function recoverInterruptedSyncJobs(): Promise<void> {
     console.warn(`[syncRecovery] Marked repeatedly interrupted job ${String(job._id)} as failed`);
   }
 
-  if (recoverable.length === 0) return;
+  if (recoverable.length > 0) {
+    const recoverableIds = recoverable.map((j) => j._id);
+    await SyncJob.updateMany(
+      { _id: { $in: recoverableIds } },
+      { $set: { status: 'queued' }, $inc: { recoveryAttempts: 1 } },
+    );
+  }
 
-  const recoverableIds = recoverable.map((j) => j._id);
-  await SyncJob.updateMany(
-    { _id: { $in: recoverableIds } },
-    { $set: { status: 'queued' }, $inc: { recoveryAttempts: 1 } },
+  const queuedJobs = await SyncJob.find({ status: 'queued' }).select('userId').lean();
+  const userIds = Array.from(
+    new Set([
+      ...recoverable.map((j) => String(j.userId)),
+      ...queuedJobs.map((j) => String(j.userId)),
+    ]),
   );
 
-  const userIds = Array.from(new Set(recoverable.map((j) => String(j.userId))));
-  console.log(
-    `[syncRecovery] Re-queued ${recoverable.length} interrupted sync job(s); resuming in 15s`,
-  );
+  if (userIds.length > 0) {
+    console.log(
+      `[syncRecovery] Resuming ${queuedJobs.length} queued sync job(s) (${recoverable.length} recovered); starting in 15s`,
+    );
 
-  // Delay resuming sync briefly so HTTP startup and initial user requests remain fast and within 512MB RAM
-  recoveryTimer = setTimeout(() => {
-    recoveryTimer = null;
-    for (const uid of userIds) {
-      if (!activeUserSyncs.has(uid)) {
-        activeUserSyncs.add(uid);
-        void processQueuedJobsForUser(uid).finally(() => {
-          activeUserSyncs.delete(uid);
-        });
+    // Delay resuming sync briefly so HTTP startup and initial user requests remain fast and within 512MB RAM
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = null;
+      for (const uid of userIds) {
+        if (!activeUserSyncs.has(uid)) {
+          activeUserSyncs.add(uid);
+          void processQueuedJobsForUser(uid).finally(() => {
+            activeUserSyncs.delete(uid);
+          });
+        }
       }
-    }
-  }, 15_000);
-  recoveryTimer.unref();
+    }, 15_000);
+    recoveryTimer.unref();
+  }
 }
 
 export function startBackgroundSyncScheduler(): void {
@@ -814,6 +1057,12 @@ export function startBackgroundSyncScheduler(): void {
         .select('_id syncSettings')
         .lean();
       for (const u of users) {
+        const hasActiveJob = await SyncJob.exists({
+          userId: u._id,
+          status: { $in: ['queued', 'running'] },
+        });
+        if (hasActiveJob) continue;
+
         const intervalMs = (u.syncSettings?.syncIntervalMinutes || 60) * 60_000;
         const lastJob = await SyncJob.findOne({ userId: u._id })
           .sort({ createdAt: -1 })
@@ -838,4 +1087,5 @@ export function stopBackgroundSyncScheduler(): void {
     clearTimeout(recoveryTimer);
     recoveryTimer = null;
   }
+  stopBackgroundGeocoding();
 }

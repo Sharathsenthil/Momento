@@ -414,9 +414,13 @@ export function AppShell() {
                 variant="ghost"
                 size="sm"
                 className="text-muted-foreground rounded-full px-3"
-                disabled={triggerSyncMutation.isPending}
+                disabled={triggerSyncMutation.isPending || isSyncing}
                 onClick={() => triggerSyncMutation.mutate()}
-                title="Trigger incremental Google Drive sync"
+                title={
+                  isSyncing
+                    ? 'Synchronization already in progress'
+                    : 'Trigger incremental Google Drive sync'
+                }
               >
                 <RefreshCw className={cn('h-4 w-4', isSyncing && 'animate-spin text-primary')} />
                 <span className="hidden md:inline">{isSyncing ? 'Syncing...' : 'Sync Now'}</span>

@@ -21,6 +21,7 @@ import {
 import { deleteAutoSyncedAlbumsForFolders } from '../services/autoAlbums.js';
 import { recordAuditLog } from '../utils/audit.js';
 import { decryptToken, encryptToken, generateRandomToken } from '../utils/crypto.js';
+import { cancelSyncForAccount } from '../workers/syncWorker.js';
 
 const router = Router();
 
@@ -176,6 +177,8 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
     if (!account) {
       throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Connected Google account not found');
     }
+
+    await cancelSyncForAccount(String(account._id));
 
     // Revoke refresh token with Google where supported
     try {

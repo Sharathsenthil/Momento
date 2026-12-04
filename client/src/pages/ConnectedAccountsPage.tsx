@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -14,6 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { apiFetch } from '@/lib/api';
 import type { GoogleAccountSummary } from '@/types';
 
@@ -25,6 +27,7 @@ interface AccountsResponse {
 export function ConnectedAccountsPage() {
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const [accountToDisconnect, setAccountToDisconnect] = useState<GoogleAccountSummary | null>(null);
   const connectedParam = searchParams.get('connected');
   const errorParam = searchParams.get('error');
 
@@ -36,9 +39,15 @@ export function ConnectedAccountsPage() {
   const disconnectMutation = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/google-accounts/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setAccountToDisconnect(null);
       queryClient.invalidateQueries({ queryKey: ['google-accounts'] });
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
+      queryClient.invalidateQueries({ queryKey: ['sync-status'] });
       queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
+      queryClient.invalidateQueries({ queryKey: ['media-facets'] });
+      queryClient.invalidateQueries({ queryKey: ['media-locations'] });
     },
   });
 
@@ -187,7 +196,7 @@ export function ConnectedAccountsPage() {
                     variant="destructive"
                     size="sm"
                     disabled={disconnectMutation.isPending}
-                    onClick={() => disconnectMutation.mutate(acc.id)}
+                    onClick={() => setAccountToDisconnect(acc)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Disconnect
@@ -198,6 +207,31 @@ export function ConnectedAccountsPage() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(accountToDisconnect)}
+        onOpenChange={(open) => {
+          if (!open) setAccountToDisconnect(null);
+        }}
+        title="Disconnect Google Account?"
+        description={
+          accountToDisconnect ? (
+            <>
+              Are you sure you want to disconnect{' '}
+              <span className="font-medium text-foreground">{accountToDisconnect.email}</span>? This
+              will stop any active sync and remove its linked folders, auto-synced albums, and
+              indexed media from Momento. Your original files in Google Drive will not be affected.
+            </>
+          ) : null
+        }
+        confirmLabel="Disconnect Account"
+        isPending={disconnectMutation.isPending}
+        onConfirm={() => {
+          if (accountToDisconnect) {
+            disconnectMutation.mutate(accountToDisconnect.id);
+          }
+        }}
+      />
     </div>
   );
 }

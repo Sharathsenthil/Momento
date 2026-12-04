@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
@@ -21,13 +22,47 @@ router.post('/trigger', async (req, res, next) => {
       fullRescan: data.fullRescan,
     });
 
+    let alreadySyncing = false;
+    if (jobs.length === 0) {
+      if (data.folderId && mongoose.isValidObjectId(data.folderId)) {
+        const folder = await LinkedFolder.findOne({
+          _id: data.folderId,
+          userId: req.user!.id,
+        })
+          .select('_id googleAccountId lastSyncedAt')
+          .lean();
+        if (folder) {
+          const activeMatch = await SyncJob.exists({
+            userId: req.user!.id,
+            status: { $in: ['queued', 'running'] },
+            $or: [
+              { linkedFolderId: folder._id },
+              ...(folder.lastSyncedAt
+                ? [{ googleAccountId: folder.googleAccountId, linkedFolderId: null }]
+                : []),
+            ],
+          });
+          alreadySyncing = Boolean(activeMatch);
+        }
+      } else if (!data.folderId) {
+        alreadySyncing = Boolean(
+          await SyncJob.exists({
+            userId: req.user!.id,
+            status: { $in: ['queued', 'running'] },
+          }),
+        );
+      }
+    }
+
     res.status(202).json({
       started: jobs.length > 0,
+      alreadySyncing,
       jobsCount: jobs.length,
       jobs: jobs.map((j) => ({
         id: String(j._id),
         type: j.type,
         status: j.status,
+        googleAccountId: String(j.googleAccountId),
         linkedFolderId: j.linkedFolderId ? String(j.linkedFolderId) : undefined,
       })),
     });
@@ -60,6 +95,7 @@ router.get('/status', async (req, res, next) => {
         id: String(j._id),
         type: j.type,
         status: j.status,
+        googleAccountId: String(j.googleAccountId),
         linkedFolderId: j.linkedFolderId ? String(j.linkedFolderId) : undefined,
         totalDiscovered: j.totalDiscovered,
         processedCount: j.processedCount,

@@ -18,6 +18,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Dialog,
   DialogContent,
@@ -45,6 +46,11 @@ export function SpacesPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [editFolderLabel, setEditFolderLabel] = useState('');
+  const [folderToUnlink, setFolderToUnlink] = useState<{
+    id: string;
+    displayLabel: string;
+  } | null>(null);
+  const [spaceToDelete, setSpaceToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['spaces'] });
@@ -126,6 +132,7 @@ export function SpacesPage() {
   const deleteSpaceMutation = useMutation({
     mutationFn: (spaceId: string) => apiFetch(`/api/spaces/${spaceId}`, { method: 'DELETE' }),
     onSuccess: (_res, spaceId) => {
+      setSpaceToDelete(null);
       if (activeSpaceId === spaceId) setActiveSpaceId(null);
       invalidateAll();
     },
@@ -152,7 +159,9 @@ export function SpacesPage() {
   const unlinkFolderMutation = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/folders/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setFolderToUnlink(null);
       queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['sync-status'] });
       invalidateAll();
     },
   });
@@ -312,7 +321,8 @@ export function SpacesPage() {
                         <Button
                           size="sm"
                           variant="destructive"
-                          onClick={() => deleteSpaceMutation.mutate(space.id)}
+                          disabled={deleteSpaceMutation.isPending}
+                          onClick={() => setSpaceToDelete({ id: space.id, name: space.name })}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           Delete
@@ -489,7 +499,9 @@ export function SpacesPage() {
                                   className="h-7 w-7 text-destructive hover:text-destructive"
                                   title="Delete / unlink folder"
                                   disabled={unlinkFolderMutation.isPending}
-                                  onClick={() => unlinkFolderMutation.mutate(sf.id)}
+                                  onClick={() =>
+                                    setFolderToUnlink({ id: sf.id, displayLabel: sf.displayLabel })
+                                  }
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -633,6 +645,56 @@ export function SpacesPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(folderToUnlink)}
+        onOpenChange={(open) => {
+          if (!open) setFolderToUnlink(null);
+        }}
+        title="Unlink Drive Folder?"
+        description={
+          folderToUnlink ? (
+            <>
+              Are you sure you want to unlink{' '}
+              <span className="font-medium text-foreground">{folderToUnlink.displayLabel}</span>?
+              This will stop any active sync and remove auto-synced albums and media exclusive to
+              this folder from Momento. Your original Google Drive files will not be deleted.
+            </>
+          ) : null
+        }
+        confirmLabel="Unlink Folder"
+        isPending={unlinkFolderMutation.isPending}
+        onConfirm={() => {
+          if (folderToUnlink) {
+            unlinkFolderMutation.mutate(folderToUnlink.id);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(spaceToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setSpaceToDelete(null);
+        }}
+        title="Delete Collaborative Space?"
+        description={
+          spaceToDelete ? (
+            <>
+              Are you sure you want to delete{' '}
+              <span className="font-medium text-foreground">{spaceToDelete.name}</span>? Shared
+              folders will remain in your personal library, and collaborators will lose access to
+              this space.
+            </>
+          ) : null
+        }
+        confirmLabel="Delete Space"
+        isPending={deleteSpaceMutation.isPending}
+        onConfirm={() => {
+          if (spaceToDelete) {
+            deleteSpaceMutation.mutate(spaceToDelete.id);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -20,7 +20,7 @@ import {
 } from '../services/autoAlbums.js';
 import { assertSpaceMembership } from '../services/spaceAccess.js';
 import { recordAuditLog } from '../utils/audit.js';
-import { enqueueUserSync } from '../workers/syncWorker.js';
+import { cancelSyncForFolder, enqueueUserSync } from '../workers/syncWorker.js';
 
 const router = Router();
 
@@ -319,8 +319,15 @@ router.delete('/:id', async (req, res, next) => {
     }
 
     const folderObjectId = folder._id;
+    await cancelSyncForFolder(String(folderObjectId));
     await deleteAutoSyncedAlbumsForFolders(req.user!.id, [folderObjectId]);
     await LinkedFolder.deleteOne({ _id: folderObjectId, userId: req.user!.id });
+    if (mongoose.connection.models.SyncJob) {
+      await mongoose.connection.models.SyncJob.deleteMany({
+        userId: req.user!.id,
+        linkedFolderId: folderObjectId,
+      });
+    }
 
     // Remove this folder reference from indexed media, and clean up orphaned media + references
     if (mongoose.connection.models.MediaFile) {

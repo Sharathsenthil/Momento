@@ -21,6 +21,7 @@ import { DriveFolderPickerModal } from '@/components/folders/DriveFolderPickerMo
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +42,8 @@ interface SyncStatusResponse {
     id: string;
     type: string;
     status: string;
+    googleAccountId?: string;
+    linkedFolderId?: string;
     totalDiscovered: number;
     processedCount: number;
     failedCount: number;
@@ -49,6 +52,7 @@ interface SyncStatusResponse {
     id: string;
     type: string;
     status: string;
+    linkedFolderId?: string;
     totalDiscovered: number;
     processedCount: number;
     failedCount: number;
@@ -64,6 +68,10 @@ export function FoldersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState('');
   const [showSyncHistory, setShowSyncHistory] = useState(false);
+  const [folderToUnlink, setFolderToUnlink] = useState<{
+    id: string;
+    displayLabel: string;
+  } | null>(null);
 
   const accountsQuery = useQuery({
     queryKey: ['google-accounts'],
@@ -140,9 +148,11 @@ export function FoldersPage() {
   const unlinkMutation = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/folders/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setFolderToUnlink(null);
       queryClient.invalidateQueries({ queryKey: ['folders'] });
       queryClient.invalidateQueries({ queryKey: ['albums'] });
       queryClient.invalidateQueries({ queryKey: ['spaces'] });
+      queryClient.invalidateQueries({ queryKey: ['sync-status'] });
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       queryClient.invalidateQueries({ queryKey: ['media-gallery'] });
       queryClient.invalidateQueries({ queryKey: ['media-facets'] });
@@ -157,6 +167,15 @@ export function FoldersPage() {
     (s) => s.myRole === 'owner' || s.myRole === 'contributor',
   );
   const syncStatus = syncStatusQuery.data;
+  const activeJobs = syncStatus?.activeJobs ?? [];
+
+  const isFolderSyncing = (folder: LinkedFolder) =>
+    folder.syncStatus === 'syncing' ||
+    activeJobs.some(
+      (j) =>
+        j.linkedFolderId === folder.id ||
+        (!j.linkedFolderId && j.googleAccountId === folder.googleAccountId),
+    );
 
   // Group owned linked folders by connected Google account email ("mail-wise")
   const foldersByEmail = new Map<string, LinkedFolder[]>();
@@ -308,7 +327,7 @@ export function FoldersPage() {
                                   ({folder.driveFolderName})
                                 </span>
                               )}
-                              {folder.syncStatus === 'syncing' && (
+                              {(folder.syncStatus === 'syncing' || isFolderSyncing(folder)) && (
                                 <Badge variant="secondary" className="gap-1 whitespace-nowrap">
                                   <Loader2 className="h-3 w-3 animate-spin" />
                                   Syncing
@@ -404,11 +423,18 @@ export function FoldersPage() {
                             variant="outline"
                             size="sm"
                             className="h-8 text-xs"
-                            disabled={triggerSyncMutation.isPending}
+                            disabled={triggerSyncMutation.isPending || isFolderSyncing(folder)}
                             onClick={() => triggerSyncMutation.mutate({ folderId: folder.id })}
+                            title={
+                              isFolderSyncing(folder)
+                                ? 'Folder is already syncing'
+                                : 'Sync this folder'
+                            }
                           >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            Sync
+                            <RefreshCw
+                              className={cn('h-3.5 w-3.5', isFolderSyncing(folder) && 'animate-spin')}
+                            />
+                            {isFolderSyncing(folder) ? 'Syncing...' : 'Sync'}
                           </Button>
 
                           <div
@@ -446,7 +472,12 @@ export function FoldersPage() {
                             className="h-8 w-8 text-destructive hover:text-destructive"
                             title="Delete / unlink folder"
                             disabled={unlinkMutation.isPending}
-                            onClick={() => unlinkMutation.mutate(folder.id)}
+                            onClick={() =>
+                              setFolderToUnlink({
+                                id: folder.id,
+                                displayLabel: folder.displayLabel,
+                              })
+                            }
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -572,7 +603,9 @@ export function FoldersPage() {
                         className="h-7 w-7 text-destructive hover:text-destructive"
                         title="Delete / unlink folder"
                         disabled={unlinkMutation.isPending}
-                        onClick={() => unlinkMutation.mutate(sf.id)}
+                        onClick={() =>
+                          setFolderToUnlink({ id: sf.id, displayLabel: sf.displayLabel })
+                        }
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -642,6 +675,31 @@ export function FoldersPage() {
       )}
 
       <DriveFolderPickerModal open={pickerOpen} onOpenChange={setPickerOpen} accounts={accounts} />
+
+      <ConfirmDialog
+        open={Boolean(folderToUnlink)}
+        onOpenChange={(open) => {
+          if (!open) setFolderToUnlink(null);
+        }}
+        title="Unlink Drive Folder?"
+        description={
+          folderToUnlink ? (
+            <>
+              Are you sure you want to unlink{' '}
+              <span className="font-medium text-foreground">{folderToUnlink.displayLabel}</span>?
+              This will stop any active sync and remove auto-synced albums and media exclusive to
+              this folder from Momento. Your original Google Drive files will not be deleted.
+            </>
+          ) : null
+        }
+        confirmLabel="Unlink Folder"
+        isPending={unlinkMutation.isPending}
+        onConfirm={() => {
+          if (folderToUnlink) {
+            unlinkMutation.mutate(folderToUnlink.id);
+          }
+        }}
+      />
     </div>
   );
 }

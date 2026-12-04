@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import { GoogleAccount } from '../src/models/GoogleAccount.js';
 import { LinkedFolder } from '../src/models/LinkedFolder.js';
 import { MediaFile } from '../src/models/MediaFile.js';
+import { SyncJob } from '../src/models/SyncJob.js';
 import { User } from '../src/models/User.js';
 import { encryptToken } from '../src/utils/crypto.js';
 
@@ -315,5 +316,99 @@ describe('Phases 4–6 — Timeline, Search, Albums, Favorites, Locations & Sync
     const facets = await agent.get('/api/media/facets');
     expect(facets.status).toBe(200);
     expect(facets.body.years).toContain(2024);
+  });
+
+  it('prevents duplicate sync requests for already-syncing folders and cleans up jobs on unlink', async () => {
+    const agent = request.agent(app);
+    const reg = await agent.post('/api/auth/register').send({
+      displayName: 'Sync Guard User',
+      email: 'syncguard@example.com',
+      password: 'Password123!',
+    });
+    const csrf = extractCookieValue(
+      reg.headers['set-cookie'] as unknown as string[],
+      'drivelens_csrf',
+    )!;
+
+    const user = await User.findOne({ email: 'syncguard@example.com' });
+    const acc = await GoogleAccount.create({
+      userId: user!._id,
+      googleUserId: 'ga-syncguard',
+      email: 'syncguard@gmail.com',
+      displayName: 'Sync Guard',
+      encryptedRefreshToken: encryptToken('tok'),
+      status: 'active',
+    });
+
+    const folder1 = await LinkedFolder.create({
+      userId: user!._id,
+      googleAccountId: acc._id,
+      driveFolderId: 'df-guard-1',
+      driveFolderName: 'Folder One',
+      displayLabel: 'Folder One',
+    });
+
+    const folder2 = await LinkedFolder.create({
+      userId: user!._id,
+      googleAccountId: acc._id,
+      driveFolderId: 'df-guard-2',
+      driveFolderName: 'Folder Two',
+      displayLabel: 'Folder Two',
+    });
+
+    // Concurrent triggers for the same folder should only enqueue one SyncJob
+    const [r1, r2] = await Promise.all([
+      agent
+        .post('/api/sync/trigger')
+        .set('X-CSRF-Token', csrf)
+        .send({ folderId: String(folder1._id) }),
+      agent
+        .post('/api/sync/trigger')
+        .set('X-CSRF-Token', csrf)
+        .send({ folderId: String(folder1._id) }),
+    ]);
+    expect(r1.status).toBe(202);
+    expect(r2.status).toBe(202);
+
+    const startedCount = [r1.body.started, r2.body.started].filter(Boolean).length;
+    expect(startedCount).toBe(1);
+    const rejectedBody = r1.body.started ? r2.body : r1.body;
+    expect(rejectedBody.alreadySyncing).toBe(true);
+
+    // Syncing all folders while folder1 is queued should only enqueue folder2
+    const syncAllRes = await agent
+      .post('/api/sync/trigger')
+      .set('X-CSRF-Token', csrf)
+      .send({});
+    expect(syncAllRes.status).toBe(202);
+    expect(syncAllRes.body.started).toBe(true);
+    expect(syncAllRes.body.jobsCount).toBe(1);
+    expect(syncAllRes.body.jobs[0].linkedFolderId).toBe(String(folder2._id));
+
+    // Re-triggering all folders while both are queued returns started: false, alreadySyncing: true
+    const dupAllRes = await agent
+      .post('/api/sync/trigger')
+      .set('X-CSRF-Token', csrf)
+      .send({});
+    expect(dupAllRes.status).toBe(202);
+    expect(dupAllRes.body.started).toBe(false);
+    expect(dupAllRes.body.alreadySyncing).toBe(true);
+
+    // Status exposes googleAccountId and linkedFolderId on activeJobs
+    const statusRes = await agent.get('/api/sync/status');
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.isSyncing).toBe(true);
+    expect(statusRes.body.activeJobs).toHaveLength(2);
+    expect(statusRes.body.activeJobs[0].googleAccountId).toBe(String(acc._id));
+
+    // Unlinking folder1 deletes its queued SyncJob
+    const unlinkRes = await agent
+      .delete(`/api/folders/${folder1._id}`)
+      .set('X-CSRF-Token', csrf);
+    expect(unlinkRes.status).toBe(200);
+    const remainingForFolder1 = await SyncJob.countDocuments({ linkedFolderId: folder1._id });
+    expect(remainingForFolder1).toBe(0);
+    const remainingForFolder2 = await SyncJob.countDocuments({ linkedFolderId: folder2._id });
+    expect(remainingForFolder2).toBe(1);
   });
 });
