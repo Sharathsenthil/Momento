@@ -24,6 +24,13 @@ function getBooksPerShelf(): number {
   return 2;
 }
 
+export interface BookOriginRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export function AlbumsBookshelfView({
   albums,
   onOpenBook,
@@ -31,7 +38,7 @@ export function AlbumsBookshelfView({
   onDeleteAlbum,
 }: {
   albums: BookshelfAlbumItem[];
-  onOpenBook: (album: CustomAlbumBookInput) => void;
+  onOpenBook: (album: CustomAlbumBookInput, originRect?: BookOriginRect) => void;
   onManageAlbum: (albumId: string) => void;
   onDeleteAlbum: (albumId: string) => void;
 }) {
@@ -124,14 +131,18 @@ export function AlbumsBookshelfView({
 
                       <button
                         type="button"
-                        onClick={() =>
-                          onOpenBook({
-                            id: album.id,
-                            title: album.title,
-                            description: album.description,
-                            itemCount: album.itemCount,
-                          })
-                        }
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          onOpenBook(
+                            {
+                              id: album.id,
+                              title: album.title,
+                              description: album.description,
+                              itemCount: album.itemCount,
+                            },
+                            { left: r.left, top: r.top, width: r.width, height: r.height },
+                          );
+                        }}
                         className="relative block w-full aspect-[3/4] overflow-hidden rounded-r-xl rounded-l-[4px] border border-amber-200/25 shadow-[0_10px_22px_rgba(0,0,0,0.55)] group-hover:shadow-[0_18px_36px_rgba(0,0,0,0.75)] transition-shadow text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                         aria-label={`Open ${album.title} book`}
                       >

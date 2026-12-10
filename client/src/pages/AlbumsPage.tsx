@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderOpen, Loader2, Plus } from 'lucide-react';
-import { AlbumsBookshelfView } from '@/components/albums/AlbumsBookshelfView';
+import { AlbumsBookshelfView, type BookOriginRect } from '@/components/albums/AlbumsBookshelfView';
 import type { CustomAlbumBookInput } from '@/components/gallery/YearlyAlbumBookModal';
 
 const YearlyAlbumBookModal = lazy(() =>
@@ -38,7 +38,10 @@ export function AlbumsPage() {
   const queryClient = useQueryClient();
   const { activeSpaceId, activeSpace } = useSpace();
   const [createOpen, setCreateOpen] = useState(false);
-  const [activeBook, setActiveBook] = useState<CustomAlbumBookInput | null>(null);
+  const [activeBook, setActiveBook] = useState<{
+    album: CustomAlbumBookInput;
+    originRect?: BookOriginRect;
+  } | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -151,7 +154,7 @@ export function AlbumsPage() {
       ) : (
         <AlbumsBookshelfView
           albums={albums}
-          onOpenBook={setActiveBook}
+          onOpenBook={(album, originRect) => setActiveBook({ album, originRect })}
           onManageAlbum={(id) => navigate(`/albums/${id}`)}
           onDeleteAlbum={(id) => deleteMutation.mutate(id)}
         />
@@ -160,7 +163,8 @@ export function AlbumsPage() {
       {activeBook && (
         <Suspense fallback={null}>
           <YearlyAlbumBookModal
-            customAlbum={activeBook}
+            customAlbum={activeBook.album}
+            originRect={activeBook.originRect}
             onClose={() => setActiveBook(null)}
           />
         </Suspense>

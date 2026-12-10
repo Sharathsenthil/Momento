@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { BookOriginRect } from '@/components/gallery/YearlyAlbumBookModal';
 import type { YearAlbumSummary } from '@/components/gallery/yearBookTypes';
 
 const YearlyAlbumBookModal = lazy(() =>
@@ -43,7 +44,10 @@ export function MemoriesPage() {
   const [story, setStory] = useState<ActiveStory | null>(null);
   const [viewerItems, setViewerItems] = useState<MediaFileItem[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [activeYearBook, setActiveYearBook] = useState<YearAlbumSummary | null>(null);
+  const [activeYearBook, setActiveYearBook] = useState<{
+    year: YearAlbumSummary;
+    originRect?: BookOriginRect;
+  } | null>(null);
 
   const memoriesQuery = useQuery({
     queryKey: ['memories', activeSpaceId],
@@ -114,10 +118,12 @@ export function MemoriesPage() {
   const openMemory = useCallback((memory: MemoryCardData) => {
     if (memory.kind === 'year') {
       setActiveYearBook({
-        year: memory.year,
-        count: memory.count,
-        coverId: memory.coverId,
-        previewIds: memory.previewIds,
+        year: {
+          year: memory.year,
+          count: memory.count,
+          coverId: memory.coverId,
+          previewIds: memory.previewIds,
+        },
       });
       return;
     }
@@ -196,7 +202,7 @@ export function MemoriesPage() {
                 previewIds: y.previewIds,
               }))}
               isLoading={memoriesQuery.isLoading}
-              onOpenYear={setActiveYearBook}
+              onOpenYear={(year, originRect) => setActiveYearBook({ year, originRect })}
             />
             <YearsSection memories={byKind.years} onOpen={openMemory} />
           </>
@@ -243,14 +249,15 @@ export function MemoriesPage() {
       {activeYearBook && (
         <Suspense fallback={null}>
           <YearlyAlbumBookModal
-            album={activeYearBook}
+            album={activeYearBook.year}
+            originRect={activeYearBook.originRect}
             availableYears={byKind.years.map((y) => ({
               year: y.year,
               count: y.count,
               coverId: y.coverId,
               previewIds: y.previewIds,
             }))}
-            onSelectYear={setActiveYearBook}
+            onSelectYear={(yr) => setActiveYearBook({ year: yr })}
             onClose={() => setActiveYearBook(null)}
           />
         </Suspense>

@@ -36,6 +36,13 @@ const AMBIENT_MOTES = [
 
 const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
+export interface BookOriginRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export interface CustomAlbumBookInput {
   id: string;
   title: string;
@@ -52,12 +59,14 @@ type SpreadEntry =
 export function YearlyAlbumBookModal({
   album,
   customAlbum,
+  originRect,
   availableYears = [],
   onSelectYear,
   onClose,
 }: {
   album?: YearAlbumSummary;
   customAlbum?: CustomAlbumBookInput;
+  originRect?: BookOriginRect | null;
   availableYears?: YearAlbumSummary[];
   onSelectYear?: (year: YearAlbumSummary) => void;
   onClose: () => void;
@@ -80,6 +89,7 @@ export function YearlyAlbumBookModal({
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false,
   );
   const [spreadIndex, setSpreadIndex] = useState(0);
+  const [isClosing, setIsClosing] = useState(false);
   const [turnState, setTurnState] = useState<{
     id: number;
     fromIdx: number;
@@ -88,6 +98,30 @@ export function YearlyAlbumBookModal({
   } | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
+
+  const handleClose = useCallback(() => {
+    if (reducedMotion) {
+      onClose();
+      return;
+    }
+    setIsClosing(true);
+    window.setTimeout(() => onClose(), 340);
+  }, [reducedMotion, onClose]);
+
+  const flyOffset = useMemo(() => {
+    if (!originRect || typeof window === 'undefined') {
+      return { x: 0, y: 24, scale: 0.88 };
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const originCx = originRect.left + originRect.width / 2;
+    const originCy = originRect.top + originRect.height / 2;
+    return {
+      x: originCx - vw / 2,
+      y: originCy - vh / 2,
+      scale: Math.max(0.18, Math.min(0.45, originRect.height / Math.max(1, vh * 0.85))),
+    };
+  }, [originRect]);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)');
@@ -330,7 +364,7 @@ export function YearlyAlbumBookModal({
   useEffect(() => {
     if (viewerIndex !== null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleClose();
       else if (e.key === 'ArrowRight') goNext();
       else if (e.key === 'ArrowLeft') goPrev();
     };
@@ -342,7 +376,7 @@ export function YearlyAlbumBookModal({
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [viewerIndex, onClose, goNext, goPrev]);
+  }, [viewerIndex, handleClose, goNext, goPrev]);
 
   const bindDrag = useDrag(
     ({ last, movement: [mx], velocity: [vx], direction: [dx] }) => {
@@ -419,10 +453,13 @@ export function YearlyAlbumBookModal({
   const isCoverOrEdgeTurn = Boolean(turnState && !isTwoPageTurn);
 
   const modalContent = (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label={bookTitle}
+      initial={reducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: isClosing ? 0 : 1 }}
+      transition={{ duration: 0.3, ease: 'easeOut' }}
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -501,7 +538,7 @@ export function YearlyAlbumBookModal({
           <button
             ref={closeBtnRef}
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close album book"
             className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
@@ -529,8 +566,40 @@ export function YearlyAlbumBookModal({
           <ChevronLeft className="h-5 w-5" />
         </button>
 
-        {/* 3D Open Book Container — perspective + preserve-3d directly on parent */}
-        <div
+        {/* 3D Open Book Container — pops smoothly from bookshelf and returns on close */}
+        <motion.div
+          initial={
+            reducedMotion
+              ? false
+              : {
+                  x: flyOffset.x,
+                  y: flyOffset.y,
+                  scale: flyOffset.scale,
+                  opacity: 0.35,
+                  rotateY: -14,
+                }
+          }
+          animate={
+            isClosing && !reducedMotion
+              ? {
+                  x: flyOffset.x,
+                  y: flyOffset.y,
+                  scale: flyOffset.scale,
+                  opacity: 0,
+                  rotateY: -12,
+                }
+              : {
+                  x: 0,
+                  y: 0,
+                  scale: 1,
+                  opacity: 1,
+                  rotateY: 0,
+                }
+          }
+          transition={{
+            duration: isClosing ? 0.34 : 0.44,
+            ease: [0.22, 1, 0.36, 1],
+          }}
           style={{ perspective: '2200px', transformStyle: 'preserve-3d' }}
           className={cn(
             'relative w-full h-full flex items-center justify-center',
@@ -798,7 +867,7 @@ export function YearlyAlbumBookModal({
               </div>
             </motion.div>
           )}
-        </div>
+        </motion.div>
 
         <button
           type="button"
@@ -862,7 +931,7 @@ export function YearlyAlbumBookModal({
         onNavigate={(nextIdx) => setViewerIndex(nextIdx)}
         onToggleFavorite={(id) => favoriteMutation.mutate(id)}
       />
-    </div>
+    </motion.div>
   );
 
   return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;

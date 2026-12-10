@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { BookOpen, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { YearBookAnimatedCover } from './YearBookAnimatedCover';
+import type { BookOriginRect } from './YearlyAlbumBookModal';
 import type { YearAlbumSummary } from './yearBookTypes';
 
 function getYearsPerShelf(): number {
@@ -21,7 +22,7 @@ export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
 }: {
   years: YearAlbumSummary[];
   isLoading?: boolean;
-  onOpenYear: (year: YearAlbumSummary) => void;
+  onOpenYear: (year: YearAlbumSummary, originRect?: BookOriginRect) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [perShelf, setPerShelf] = useState(getYearsPerShelf);
@@ -114,7 +115,15 @@ export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
                           <motion.button
                             key={yr.year}
                             type="button"
-                            onClick={() => onOpenYear(yr)}
+                            onClick={(e) => {
+                              const r = e.currentTarget.getBoundingClientRect();
+                              onOpenYear(yr, {
+                                left: r.left,
+                                top: r.top,
+                                width: r.width,
+                                height: r.height,
+                              });
+                            }}
                             initial={reducedMotion ? false : { opacity: 0, y: 14, rotate: lean }}
                             animate={{ opacity: 1, y: 0, rotate: lean }}
                             transition={{ duration: 0.32, delay: Math.min(globalIdx * 0.05, 0.3) }}
