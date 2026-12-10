@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion, useReducedMotion } from 'motion/react';
 import { FolderOpen, Loader2, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,7 @@ interface AlbumCard {
 export function AlbumsPage() {
   const queryClient = useQueryClient();
   const { activeSpaceId, activeSpace } = useSpace();
+  const reducedMotion = useReducedMotion();
   const [createOpen, setCreateOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -92,14 +94,14 @@ export function AlbumsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
+          <h1 className="font-romantic text-3xl sm:text-4xl font-semibold tracking-tight">
             Albums{activeSpace ? ` · ${activeSpace.name}` : ''}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Virtual albums referencing your Google Drive photos without duplicating original files.
+            Curated collections from your Google Drive library.
           </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
+        <Button onClick={() => setCreateOpen(true)} className="rounded-full">
           <Plus className="h-4 w-4" />
           New Album
         </Button>
@@ -140,48 +142,61 @@ export function AlbumsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {albums.map((album) => (
-            <Card key={album.id} className="overflow-hidden group">
-              <Link to={`/albums/${album.id}`} className="block">
-                <div className="aspect-[4/3] bg-muted relative overflow-hidden">
-                  {album.coverMediaId ? (
-                    <img
-                      src={`/api/media/${album.coverMediaId}/thumbnail`}
-                      alt={album.title}
-                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                    />
-                  ) : (
-                    <div className="h-full w-full flex items-center justify-center text-muted-foreground">
-                      <FolderOpen className="h-10 w-10" />
-                    </div>
-                  )}
-                </div>
-              </Link>
-              <CardContent className="p-3.5 flex items-start justify-between gap-2">
-                <Link to={`/albums/${album.id}`} className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-medium truncate">{album.title}</span>
-                    {album.isAutoSynced && (
-                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">
-                        Folder
-                      </Badge>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+          {albums.map((album, idx) => (
+            <motion.div
+              key={album.id}
+              initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: Math.min(idx * 0.04, 0.25) }}
+              whileHover={reducedMotion ? undefined : { y: -4 }}
+            >
+              <Card className="overflow-hidden group rounded-2xl border-border/70 hover:romantic-glow transition-shadow">
+                <Link to={`/albums/${album.id}`} className="block">
+                  <div className="aspect-[4/3] bg-muted relative overflow-hidden">
+                    {album.coverMediaId ? (
+                      <img
+                        src={`/api/media/${album.coverMediaId}/thumbnail`}
+                        alt={album.title}
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="h-full w-full flex items-center justify-center text-muted-foreground">
+                        <FolderOpen className="h-10 w-10" />
+                      </div>
                     )}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {album.itemCount} {album.itemCount === 1 ? 'item' : 'items'}
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/55 via-black/15 to-transparent opacity-80"
+                    />
+                    <span className="absolute bottom-2.5 left-3 rounded-full bg-black/45 backdrop-blur-md px-2.5 py-0.5 text-[11px] font-medium text-white">
+                      {album.itemCount} {album.itemCount === 1 ? 'item' : 'items'}
+                    </span>
                   </div>
                 </Link>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0"
-                  onClick={() => deleteMutation.mutate(album.id)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </CardContent>
-            </Card>
+                <CardContent className="p-3.5 flex items-center justify-between gap-2">
+                  <Link to={`/albums/${album.id}`} className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-medium truncate">{album.title}</span>
+                      {album.isAutoSynced && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">
+                          Folder
+                        </Badge>
+                      )}
+                    </div>
+                  </Link>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${album.title}`}
+                    className="h-8 w-8 text-muted-foreground opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-destructive transition-opacity shrink-0"
+                    onClick={() => deleteMutation.mutate(album.id)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </CardContent>
+              </Card>
+            </motion.div>
           ))}
         </div>
       )}

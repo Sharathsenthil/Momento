@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, ChevronDown, Loader2, Shield, Trash2, User } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Heart, Loader2, Shield, Trash2, User } from 'lucide-react';
 import { AppLockSettingsCard } from '@/components/security/AppLockSettingsCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -22,7 +22,7 @@ interface AuditLogEntry {
 
 export function SettingsPage() {
   const { user } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme, isFollowingSpaceOwner, setTheme } = useTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -155,8 +155,8 @@ export function SettingsPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">Appearance</label>
-                <div className="flex gap-2">
-                  {(['light', 'dark', 'system'] as ThemePreference[]).map((opt) => (
+                <div className="flex flex-wrap gap-2">
+                  {(['light', 'dark', 'love', 'system'] as ThemePreference[]).map((opt) => (
                     <Button
                       key={opt}
                       type="button"
@@ -165,10 +165,16 @@ export function SettingsPage() {
                       onClick={() => setTheme(opt)}
                       className="capitalize"
                     >
-                      {opt}
+                      {opt === 'love' && <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" />}
+                      <span>{opt}</span>
                     </Button>
                   ))}
                 </div>
+                {isFollowingSpaceOwner && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Currently showing the active shared space owner&apos;s theme.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">

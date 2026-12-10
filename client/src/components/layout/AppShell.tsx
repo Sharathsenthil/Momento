@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Calendar,
   Check,
   ChevronDown,
   ChevronsUpDown,
@@ -49,6 +51,7 @@ const NAV_SECTIONS = [
     title: 'Library',
     items: [
       { to: '/', label: 'Photos', icon: Images, end: true },
+      { to: '/timeline', label: 'Timeline', icon: Calendar },
       { to: '/memories', label: 'Memories', icon: Sparkles },
       { to: '/recent', label: 'Recently Added', icon: Clock },
       { to: '/favorites', label: 'Favorites', icon: Heart },
@@ -75,9 +78,9 @@ const NAV_SECTIONS = [
 
 const MOBILE_TABS = [
   { to: '/', label: 'Photos', icon: Images, end: true },
+  { to: '/timeline', label: 'Timeline', icon: Calendar },
   { to: '/albums', label: 'Albums', icon: FolderOpen },
   { to: '/locations', label: 'Places', icon: MapPin },
-  { to: '/spaces', label: 'Spaces', icon: Users },
   { to: '/folders', label: 'Folders', icon: Link2 },
 ];
 
@@ -85,7 +88,9 @@ export function AppShell() {
   const { user, stats, logoutMutation } = useAuth();
   const { isLockEnabled, lockNow } = useAppLock();
   const { spaces, activeSpace, activeSpaceId, setActiveSpaceId, pendingInvites } = useSpace();
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme, resolvedTheme, isFollowingSpaceOwner, setTheme } = useTheme();
+  const location = useLocation();
+  const reducedMotion = useReducedMotion();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -439,19 +444,65 @@ export function AppShell() {
                 </Button>
               )}
 
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded-full"
-                onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-                aria-label={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
-              >
-                {resolvedTheme === 'dark' ? (
-                  <Sun className="h-4 w-4" />
-                ) : (
-                  <Moon className="h-4 w-4" />
-                )}
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="rounded-full"
+                    aria-label="Choose theme"
+                    title={
+                      isFollowingSpaceOwner
+                        ? `Theme: ${resolvedTheme} (following space owner)`
+                        : `Theme: ${resolvedTheme}`
+                    }
+                  >
+                    {resolvedTheme === 'love' ? (
+                      <Heart className="h-4 w-4 fill-rose-500 text-rose-500" />
+                    ) : resolvedTheme === 'dark' ? (
+                      <Sun className="h-4 w-4" />
+                    ) : (
+                      <Moon className="h-4 w-4" />
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <div className="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+                    {isFollowingSpaceOwner
+                      ? "Following space owner's theme"
+                      : 'Choose Theme'}
+                  </div>
+                  {(
+                    [
+                      { id: 'light', label: 'Light', icon: Sun },
+                      { id: 'dark', label: 'Dark', icon: Moon },
+                      { id: 'love', label: 'Love', icon: Heart },
+                      { id: 'system', label: 'System', icon: Sparkles },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    const active = theme === opt.id;
+                    return (
+                      <DropdownMenuItem
+                        key={opt.id}
+                        onClick={() => setTheme(opt.id)}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Icon
+                            className={cn(
+                              'h-4 w-4',
+                              opt.id === 'love' && 'fill-rose-500 text-rose-500',
+                            )}
+                          />
+                          <span>{opt.label}</span>
+                        </span>
+                        {active && <Check className="h-3.5 w-3.5 text-primary" />}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -519,7 +570,17 @@ export function AppShell() {
                 </Button>
               </div>
             )}
-            <Outlet />
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={location.pathname}
+                initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reducedMotion ? undefined : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <Outlet />
+              </motion.div>
+            </AnimatePresence>
           </div>
         </main>
 

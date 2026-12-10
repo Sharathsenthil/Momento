@@ -1,4 +1,4 @@
-export type ThemePreference = 'light' | 'dark' | 'system';
+export type ThemePreference = 'light' | 'dark' | 'system' | 'love';
 export type SortOrder = 'desc' | 'asc';
 
 export interface UserProfile {
@@ -120,6 +120,7 @@ export interface CollaborativeSpace {
   name: string;
   description?: string;
   ownerId: string;
+  ownerTheme?: ThemePreference;
   myRole: SpaceRole;
   sharedFolderCount: number;
   sharedFolders?: SharedFolderSummary[];

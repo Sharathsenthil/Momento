@@ -63,7 +63,7 @@ router.get('/', async (req, res, next) => {
       User.find({
         _id: { $in: Array.from(new Set([...allMemberIds, ...inviterIds, ...folderOwnerIds])) },
       })
-        .select('_id displayName email avatarUrl')
+        .select('_id displayName email avatarUrl preferences.theme')
         .lean(),
       GoogleAccount.find({ _id: { $in: folderGaIds } }).select('_id email').lean(),
       Space.find({ _id: { $in: inviteSpaceIds } }).select('_id name description').lean(),
@@ -130,12 +130,14 @@ router.get('/', async (req, res, next) => {
     res.json({
       spaces: spaces.map((s) => {
         const me = s.members.find((m) => String(m.userId) === req.user!.id);
+        const ownerUser = userMap.get(String(s.ownerId));
         const spFolders = sharedFoldersBySpace.get(String(s._id)) ?? [];
         return {
           id: String(s._id),
           name: s.name,
           description: s.description,
           ownerId: String(s.ownerId),
+          ownerTheme: ownerUser?.preferences?.theme || 'system',
           myRole: me?.role || 'viewer',
           sharedFolderCount: spFolders.length,
           sharedFolders: spFolders,

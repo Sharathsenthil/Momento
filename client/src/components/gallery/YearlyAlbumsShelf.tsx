@@ -1,16 +1,9 @@
 import { memo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { BookOpen, ChevronDown, ChevronUp, Heart, Sparkles } from 'lucide-react';
-import { ThumbImage } from '@/components/media/ThumbImage';
+import { BookOpen, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { YearBookAnimatedCover } from './YearBookAnimatedCover';
 import type { YearAlbumSummary } from './yearBookTypes';
-
-const BOOK_ACCENTS = [
-  'from-rose-500/30 via-amber-500/15 to-purple-500/25',
-  'from-amber-500/30 via-rose-400/20 to-pink-500/25',
-  'from-fuchsia-500/25 via-rose-500/20 to-amber-500/25',
-  'from-rose-600/25 via-orange-400/15 to-indigo-500/25',
-];
 
 export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
   years,
@@ -72,9 +65,7 @@ export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
                   className="h-40 w-32 sm:h-48 sm:w-36 shrink-0 rounded-r-xl rounded-l-sm bg-muted animate-pulse"
                 />
               ))
-            : years.map((yr, idx) => {
-                const accent = BOOK_ACCENTS[idx % BOOK_ACCENTS.length];
-                return (
+            : years.map((yr, idx) => (
                   <motion.button
                     key={yr.year}
                     type="button"
@@ -110,59 +101,12 @@ export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
                       className="absolute inset-y-2.5 -right-2.5 w-2.5 rounded-r-md bg-stone-100 dark:bg-stone-800 border border-l-0 border-black/10 dark:border-white/10 transition-transform duration-300 group-hover:translate-x-2 group-hover:rotate-2"
                     />
 
-                    {/* Hardcover body */}
-                    <div className="relative h-full w-full overflow-hidden rounded-r-xl rounded-l-[4px] border border-black/15 dark:border-white/15 bg-zinc-900 shadow-md group-hover:romantic-glow transition-shadow duration-300">
-                      <ThumbImage
-                        mediaId={yr.coverId}
-                        alt=""
-                        className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                      />
-
-                      {/* Color tint & editorial vignette */}
-                      <div
-                        aria-hidden="true"
-                        className={cn('absolute inset-0 bg-gradient-to-br opacity-75 mix-blend-multiply', accent)}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/20"
-                      />
-
-                      {/* Book spine crease on the left */}
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/65 via-white/20 to-transparent"
-                      />
-
-                      {/* Animated warm sheen on hover */}
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-amber-200/25 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full"
-                      />
-
-                      {/* Top mini-badge */}
-                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-full bg-black/45 backdrop-blur-md px-2 py-0.5 text-[10px] font-medium text-white/90 border border-white/15">
-                        <Heart className="h-2.5 w-2.5 fill-rose-400 text-rose-400" />
-                        <span>{yr.count.toLocaleString()}</span>
-                      </div>
-
-                      {/* Year title & subtitle */}
-                      <div className="absolute inset-x-0 bottom-0 p-3 pl-4 text-white">
-                        <div className="text-[10px] uppercase tracking-[0.2em] text-amber-200/85 font-medium">
-                          Chapter
-                        </div>
-                        <div className="font-romantic text-3xl sm:text-4xl font-bold tracking-tight leading-none mt-0.5">
-                          {yr.year}
-                        </div>
-                        <div className="mt-1.5 flex items-center gap-1 text-[10px] text-white/85 opacity-85 group-hover:opacity-100">
-                          <BookOpen className="h-3 w-3 text-rose-300" />
-                          <span>Open Album</span>
-                        </div>
-                      </div>
+                    {/* Hardcover body with unique animated illustrated cover */}
+                    <div className="relative h-full w-full overflow-hidden rounded-r-xl rounded-l-[4px] border border-amber-200/20 shadow-md group-hover:romantic-glow transition-shadow duration-300">
+                      <YearBookAnimatedCover year={yr.year} count={yr.count} compact />
                     </div>
                   </motion.button>
-                );
-              })}
+                ))}
         </div>
       )}
     </section>

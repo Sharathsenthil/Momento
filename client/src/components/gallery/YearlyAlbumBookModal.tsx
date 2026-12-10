@@ -14,13 +14,13 @@ import {
   Play,
   X,
 } from 'lucide-react';
-import { ThumbImage } from '@/components/media/ThumbImage';
 import { Button } from '@/components/ui/button';
 import { MediaViewerModal } from '@/components/viewer/MediaViewerModal';
 import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
+import { YearBookAnimatedCover } from './YearBookAnimatedCover';
 import { YearBookGraphicalSpread } from './YearBookGraphicalSpread';
 import { YearBookPhotoSpread } from './YearBookPhotoSpread';
 import type { YearAlbumSummary, YearBookResponse } from './yearBookTypes';
@@ -224,27 +224,27 @@ export function YearlyAlbumBookModal({
       }
     : {
         enter: (dir: number) => ({
-          opacity: 0.15,
-          rotateY: dir > 0 ? 68 : -68,
-          skewY: dir > 0 ? 1.5 : -1.5,
-          x: dir > 0 ? 72 : -72,
-          scale: 0.94,
+          opacity: 0.25,
+          rotateY: dir > 0 ? 55 : -55,
+          scaleX: 0.96,
+          scaleY: 0.985,
+          x: dir > 0 ? 36 : -36,
           transformOrigin: dir > 0 ? 'left center' : 'right center',
         }),
         center: {
           opacity: 1,
           rotateY: 0,
-          skewY: 0,
+          scaleX: 1,
+          scaleY: 1,
           x: 0,
-          scale: 1,
           transformOrigin: 'center center',
         },
         exit: (dir: number) => ({
           opacity: 0,
-          rotateY: dir > 0 ? -78 : 78,
-          skewY: dir > 0 ? -1.8 : 1.8,
-          x: dir > 0 ? -72 : 72,
-          scale: 0.93,
+          rotateY: dir > 0 ? -75 : 75,
+          scaleX: 0.94,
+          scaleY: 0.98,
+          x: dir > 0 ? -36 : 36,
           transformOrigin: dir > 0 ? 'left center' : 'right center',
         }),
       };
@@ -365,94 +365,53 @@ export function YearlyAlbumBookModal({
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ duration: reducedMotion ? 0.18 : 0.62, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: reducedMotion ? 0.18 : 0.56, ease: [0.25, 0.8, 0.25, 1] }}
               style={{ transformStyle: 'preserve-3d' }}
               className={cn(
-                'relative w-full h-full overflow-y-auto md:overflow-hidden rounded-2xl sm:rounded-3xl shadow-2xl border',
+                'relative w-full h-full overflow-y-auto md:overflow-hidden rounded-2xl sm:rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.6)]',
                 currentSpread.kind === 'cover' || currentSpread.kind === 'back'
-                  ? 'border-white/15 bg-zinc-900 text-white max-w-xl mx-auto'
-                  : 'border-stone-200/80 dark:border-white/10 bg-[#faf7f2] dark:bg-zinc-900 text-foreground',
+                  ? 'border border-amber-200/20 bg-zinc-900 text-white max-w-xl mx-auto'
+                  : 'border-[6px] border-[#3d2518] dark:border-[#2a1a11] bg-[#f4ebd9] dark:bg-[#211b15] text-foreground',
               )}
             >
-              {/* Sweeping fluid page-turn light & shadow sheen */}
+              {/* Crimson silk bookmark ribbon on open spreads */}
+              {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none hidden md:block absolute top-0 left-[51%] w-3 h-10 bg-gradient-to-b from-rose-700 to-rose-900 shadow-md z-30"
+                  style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%)' }}
+                />
+              )}
+
+              {/* Sweeping natural page-curl shadow & highlight */}
               {!reducedMotion && (
                 <motion.div
                   key={`sheen-${currentSpread.key}`}
                   aria-hidden="true"
-                  initial={{ x: direction > 0 ? '100%' : '-100%', opacity: 0.45 }}
-                  animate={{ x: direction > 0 ? '-120%' : '120%', opacity: 0 }}
-                  transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
-                  className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 dark:via-amber-200/15 to-transparent z-30"
+                  initial={{ x: direction > 0 ? '90%' : '-90%', opacity: 0.5 }}
+                  animate={{ x: direction > 0 ? '-110%' : '110%', opacity: 0 }}
+                  transition={{ duration: 0.65, ease: [0.25, 0.8, 0.25, 1] }}
+                  className="pointer-events-none absolute inset-y-0 w-2/5 bg-gradient-to-r from-black/15 via-amber-100/25 to-black/15 z-30"
                 />
               )}
-              {/* Center Book Spine Crease Shadow on two-page spreads */}
+
+              {/* Center Book Spine Gutter Shadow on two-page spreads */}
               {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none hidden md:block absolute inset-y-0 left-1/2 -translate-x-1/2 w-10 bg-gradient-to-r from-transparent via-black/10 dark:via-black/40 to-transparent z-20"
+                  className="pointer-events-none hidden md:block absolute inset-y-0 left-1/2 -translate-x-1/2 w-12 bg-gradient-to-r from-transparent via-black/25 dark:via-black/55 to-transparent z-20"
                 />
               )}
 
               {currentSpread.kind === 'cover' && (
-                <div className="relative flex h-full w-full flex-col justify-between overflow-hidden p-7 sm:p-10">
-                  <motion.div
-                    initial={reducedMotion ? false : { scale: 1.08 }}
-                    animate={{ scale: 1 }}
-                    transition={{ duration: 8, ease: 'easeOut' }}
-                    className="absolute inset-0"
-                  >
-                    <ThumbImage
-                      mediaId={album.coverId}
-                      alt=""
-                      className="h-full w-full object-cover"
-                    />
-                  </motion.div>
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/30"
-                  />
-                  {/* Left spine highlight */}
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-y-0 left-0 w-4 bg-gradient-to-r from-black/70 via-white/15 to-transparent"
-                  />
-                  {/* Gold-foil cover shimmer */}
-                  {!reducedMotion && (
-                    <motion.div
-                      aria-hidden="true"
-                      animate={{ x: ['-120%', '160%'] }}
-                      transition={{ duration: 4.5, repeat: Infinity, repeatDelay: 2.5, ease: 'easeInOut' }}
-                      className="pointer-events-none absolute inset-y-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-amber-200/20 to-transparent"
-                    />
-                  )}
+                <div className="relative h-full w-full">
+                  <YearBookAnimatedCover year={album.year} count={album.count} />
 
-                  <div className="relative z-10 flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/25 border border-rose-300/25 backdrop-blur-md px-3 py-1 text-xs font-medium text-rose-100">
-                      <Heart className="h-3.5 w-3.5 fill-rose-400 text-rose-400" />
-                      Annual Keepsake
-                    </span>
-                    <span className="rounded-full bg-black/40 backdrop-blur-md px-3 py-1 text-xs text-white/85">
-                      {album.count.toLocaleString()} {album.count === 1 ? 'item' : 'items'}
-                    </span>
-                  </div>
-
-                  <div className="relative z-10 space-y-4">
-                    <div>
-                      <div className="text-xs uppercase tracking-[0.25em] text-amber-200/90 font-semibold">
-                        Chapters Written in Light
-                      </div>
-                      <h2 className="mt-1 font-romantic text-6xl sm:text-8xl font-bold tracking-tight text-white leading-none">
-                        {album.year}
-                      </h2>
-                      <p className="mt-2 font-romantic italic text-base sm:text-lg text-white/85 max-w-sm">
-                        Every frame a heartbeat, every month a story worth keeping forever.
-                      </p>
-                    </div>
-
+                  <div className="absolute inset-x-0 bottom-7 z-20 flex justify-center px-6">
                     {bookQuery.isLoading ? (
-                      <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm text-white">
+                      <div className="inline-flex items-center gap-2 rounded-full bg-black/45 backdrop-blur-md border border-amber-200/25 px-5 py-2.5 text-sm text-amber-100">
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Preparing pages...</span>
+                        <span>Preparing aged pages...</span>
                       </div>
                     ) : bookQuery.isError ? (
                       <Button
@@ -468,7 +427,7 @@ export function YearlyAlbumBookModal({
                         type="button"
                         size="lg"
                         onClick={goNext}
-                        className="rounded-full bg-white text-zinc-950 hover:bg-white/90 font-semibold shadow-lg"
+                        className="rounded-full bg-amber-100 text-zinc-950 hover:bg-white font-semibold shadow-xl border border-amber-200/50"
                       >
                         <span>Open Book</span>
                         <ArrowRight className="h-4 w-4" />

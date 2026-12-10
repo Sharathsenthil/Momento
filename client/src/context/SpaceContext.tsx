@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/hooks/useAuth';
 import { apiFetch } from '@/lib/api';
 import type { CollaborativeSpace, SpaceInvite } from '@/types';
@@ -22,6 +23,8 @@ const SpaceContext = createContext<SpaceContextValue | undefined>(undefined);
 
 export function SpaceProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const { setOverrideTheme, syncFromUser } = useTheme();
+  const syncedUserIdRef = useRef<string | null>(null);
   const [activeSpaceId, setActiveSpaceIdState] = useState<string | null>(() => {
     return localStorage.getItem('momento_active_space') || null;
   });
@@ -60,6 +63,27 @@ export function SpaceProvider({ children }: { children: React.ReactNode }) {
     () => (activeSpaceId ? spaces.find((s) => s.id === activeSpaceId) ?? null : null),
     [activeSpaceId, spaces],
   );
+
+  // Sync user's saved theme from server once per authenticated user
+  useEffect(() => {
+    if (!user) {
+      syncedUserIdRef.current = null;
+      return;
+    }
+    if (syncedUserIdRef.current !== user.id && user.preferences?.theme) {
+      syncedUserIdRef.current = user.id;
+      syncFromUser(user.preferences.theme);
+    }
+  }, [user, syncFromUser]);
+
+  // Follow the space owner's theme when browsing a shared library
+  useEffect(() => {
+    if (activeSpace?.ownerTheme) {
+      setOverrideTheme(activeSpace.ownerTheme);
+    } else {
+      setOverrideTheme(null);
+    }
+  }, [activeSpace?.ownerTheme, setOverrideTheme]);
 
   return (
     <SpaceContext.Provider

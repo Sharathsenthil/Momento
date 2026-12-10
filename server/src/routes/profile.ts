@@ -30,7 +30,7 @@ const updateProfileSchema = z.object({
     .optional(),
   preferences: z
     .object({
-      theme: z.enum(['light', 'dark', 'system']).optional(),
+      theme: z.enum(['light', 'dark', 'system', 'love']).optional(),
       sortOrder: z.enum(['desc', 'asc']).optional(),
     })
     .optional(),

@@ -1,10 +1,17 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { apiFetch } from '@/lib/api';
 import type { ThemePreference } from '@/types';
+
+export type ResolvedTheme = 'light' | 'dark' | 'love';
 
 interface ThemeContextValue {
   theme: ThemePreference;
-  resolvedTheme: 'light' | 'dark';
-  setTheme: (theme: ThemePreference) => void;
+  resolvedTheme: ResolvedTheme;
+  overrideTheme: ThemePreference | null;
+  isFollowingSpaceOwner: boolean;
+  setTheme: (theme: ThemePreference, persistToServer?: boolean) => void;
+  setOverrideTheme: (theme: ThemePreference | null) => void;
+  syncFromUser: (theme: ThemePreference) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
@@ -14,13 +21,17 @@ function getSystemTheme(): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+function isValidTheme(val: unknown): val is ThemePreference {
+  return val === 'light' || val === 'dark' || val === 'system' || val === 'love';
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemePreference>(() => {
     const stored = localStorage.getItem('drivelens_theme');
-    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
-    return 'system';
+    return isValidTheme(stored) ? stored : 'system';
   });
 
+  const [overrideTheme, setOverrideTheme] = useState<ThemePreference | null>(null);
   const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(getSystemTheme);
 
   useEffect(() => {
@@ -30,21 +41,47 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  const resolvedTheme = theme === 'system' ? systemTheme : theme;
+  const effectiveTheme = overrideTheme ?? theme;
+  const resolvedTheme: ResolvedTheme =
+    effectiveTheme === 'system' ? systemTheme : effectiveTheme;
 
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.remove('light', 'dark');
+    root.classList.remove('light', 'dark', 'love');
     root.classList.add(resolvedTheme);
   }, [resolvedTheme]);
 
-  const setTheme = (next: ThemePreference) => {
+  const setTheme = useCallback((next: ThemePreference, persistToServer = true) => {
     setThemeState(next);
     localStorage.setItem('drivelens_theme', next);
-  };
+    if (persistToServer) {
+      void apiFetch('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ preferences: { theme: next } }),
+      }).catch(() => {
+        // Ignore if not authenticated yet
+      });
+    }
+  }, []);
+
+  const syncFromUser = useCallback((serverTheme: ThemePreference) => {
+    if (!isValidTheme(serverTheme)) return;
+    setThemeState(serverTheme);
+    localStorage.setItem('drivelens_theme', serverTheme);
+  }, []);
 
   return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
+    <ThemeContext.Provider
+      value={{
+        theme,
+        resolvedTheme,
+        overrideTheme,
+        isFollowingSpaceOwner: Boolean(overrideTheme),
+        setTheme,
+        setOverrideTheme,
+        syncFromUser,
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   );

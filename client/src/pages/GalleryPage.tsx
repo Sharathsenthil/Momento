@@ -219,7 +219,7 @@ export function GalleryPage({
     },
   });
 
-  const showYearlyShelf = view === 'all' && !isSearchActive;
+  const showYearlyShelf = view === 'timeline' && !isSearchActive;
 
   const yearlyMemoriesQuery = useQuery({
     queryKey: ['memories', activeSpaceId],
@@ -454,7 +454,7 @@ export function GalleryPage({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
+          <h1 className="font-romantic text-3xl sm:text-4xl font-semibold tracking-tight">
             {title}
             {activeSpace ? ` · ${activeSpace.name}` : ''}
           </h1>
