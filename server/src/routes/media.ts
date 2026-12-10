@@ -580,21 +580,39 @@ router.get('/memories', async (req, res, next) => {
       city?: string;
       count: number;
       coverId: string;
+      previewIds?: string[];
     };
     const memories: Memory[] = [];
 
-    const yearTotals = new Map<number, { count: number; bestMonthCount: number; cover: string }>();
+    const yearTotals = new Map<
+      number,
+      { count: number; bestMonthCount: number; cover: string; monthCovers: { count: number; cover: string }[] }
+    >();
     for (const r of monthRows) {
-      const y = yearTotals.get(r._id.year) || { count: 0, bestMonthCount: 0, cover: String(r.cover) };
+      const cover = String(r.cover);
+      const y = yearTotals.get(r._id.year) || {
+        count: 0,
+        bestMonthCount: 0,
+        cover,
+        monthCovers: [],
+      };
       y.count += r.count;
+      y.monthCovers.push({ count: r.count, cover });
       if (r.count > y.bestMonthCount) {
         y.bestMonthCount = r.count;
-        y.cover = String(r.cover);
+        y.cover = cover;
       }
       yearTotals.set(r._id.year, y);
     }
     for (const [year, y] of Array.from(yearTotals.entries()).sort((a, b) => b[0] - a[0])) {
       if (!year) continue;
+      const previewIds = Array.from(
+        new Set(
+          y.monthCovers
+            .sort((a, b) => b.count - a.count)
+            .map((m) => m.cover),
+        ),
+      ).slice(0, 4);
       memories.push({
         id: `year-${year}`,
         kind: 'year',
@@ -603,6 +621,7 @@ router.get('/memories', async (req, res, next) => {
         year,
         count: y.count,
         coverId: y.cover,
+        previewIds,
       });
     }
 
@@ -705,6 +724,128 @@ router.get('/memories/items', async (req, res, next) => {
     }
 
     res.json({ items: docs.map((doc) => serializeMedia(doc, favoriteSet, folderNameMap)) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Rich data for the interactive Yearly Album Book (stats + monthly photo chapters)
+router.get('/year-book', async (req, res, next) => {
+  try {
+    const spaceId =
+      typeof req.query.spaceId === 'string' && req.query.spaceId ? req.query.spaceId : undefined;
+    const year = Number(req.query.year);
+    if (!Number.isInteger(year) || year < 1900 || year > 3000) {
+      throw new AppError(400, 'INVALID_YEAR', 'A valid year is required');
+    }
+
+    const { favoriteSet, folderNameMap, baseFilter } = await getUserContextMaps(req.user!.id, spaceId);
+    const yearStart = new Date(Date.UTC(year, 0, 1));
+    const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
+    const yearMatch: FilterQuery<IMediaFile> = {
+      ...baseFilter,
+      captureDate: { $gte: yearStart, $lt: yearEnd },
+    };
+
+    const [aggResult, favoriteCount, perMonthDocs] = await Promise.all([
+      MediaFile.aggregate([
+        { $match: yearMatch },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  totalCount: { $sum: 1 },
+                  imageCount: { $sum: { $cond: [{ $eq: ['$mediaType', 'image'] }, 1, 0] } },
+                  videoCount: { $sum: { $cond: [{ $eq: ['$mediaType', 'video'] }, 1, 0] } },
+                },
+              },
+            ],
+            byMonth: [
+              { $group: { _id: { $month: '$captureDate' }, count: { $sum: 1 } } },
+              { $sort: { _id: 1 } },
+            ],
+            byCity: [
+              { $match: { 'gps.city': { $exists: true, $nin: [null, ''] } } },
+              { $group: { _id: '$gps.city', count: { $sum: 1 } } },
+              { $sort: { count: -1 } },
+              { $limit: 8 },
+            ],
+            byCamera: [
+              { $match: { 'camera.model': { $exists: true, $nin: [null, ''] } } },
+              { $group: { _id: '$camera.model', count: { $sum: 1 } } },
+              { $sort: { count: -1 } },
+              { $limit: 5 },
+            ],
+          },
+        },
+      ]),
+      favoriteSet.size > 0
+        ? MediaFile.countDocuments({
+            ...yearMatch,
+            _id: {
+              $in: Array.from(favoriteSet)
+                .filter((id) => mongoose.isValidObjectId(id))
+                .map((id) => new mongoose.Types.ObjectId(id)),
+            },
+          })
+        : Promise.resolve(0),
+      Promise.all(
+        Array.from({ length: 12 }, (_, i) =>
+          MediaFile.find({
+            ...baseFilter,
+            mediaType: 'image',
+            captureDate: {
+              $gte: new Date(Date.UTC(year, i, 1)),
+              $lt: new Date(Date.UTC(year, i + 1, 1)),
+            },
+          })
+            .select(MEDIA_LIST_PROJECTION)
+            .sort({ captureDate: 1, _id: 1 })
+            .limit(6)
+            .lean(),
+        ),
+      ),
+    ]);
+
+    const facet = aggResult[0] ?? {};
+    const totals = facet.totals?.[0] ?? { totalCount: 0, imageCount: 0, videoCount: 0 };
+    const monthCountMap = new Map<number, number>(
+      (facet.byMonth ?? []).map((r: { _id: number; count: number }) => [r._id, r.count]),
+    );
+    const monthlyCounts = Array.from({ length: 12 }, (_, i) => ({
+      month: i + 1,
+      count: monthCountMap.get(i + 1) ?? 0,
+    }));
+    const monthsActive = monthlyCounts.filter((m) => m.count > 0).length;
+
+    const chapters = perMonthDocs
+      .map((docs, idx) => ({
+        month: idx + 1,
+        label: MEMORY_MONTH_NAMES[idx],
+        totalInMonth: monthCountMap.get(idx + 1) ?? docs.length,
+        items: docs.map((doc) => serializeMedia(doc, favoriteSet, folderNameMap)),
+      }))
+      .filter((ch) => ch.items.length > 0);
+
+    res.json({
+      year,
+      stats: {
+        totalCount: totals.totalCount,
+        imageCount: totals.imageCount,
+        videoCount: totals.videoCount,
+        favoriteCount,
+        monthsActive,
+        monthlyCounts,
+        topCities: (facet.byCity ?? []).map((c: { _id: string; count: number }) => ({
+          city: c._id,
+          count: c.count,
+        })),
+        topCameras: (facet.byCamera ?? []).map((c: { _id: string }) => c._id),
+      },
+      chapters,
+    });
   } catch (err) {
     next(err);
   }

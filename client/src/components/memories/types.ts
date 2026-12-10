@@ -13,6 +13,7 @@ export interface MemoryCardData {
   city?: string;
   count: number;
   coverId: string;
+  previewIds?: string[];
 }
 
 export interface OnThisDayGroup {
