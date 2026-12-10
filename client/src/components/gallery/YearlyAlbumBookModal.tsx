@@ -80,7 +80,12 @@ export function YearlyAlbumBookModal({
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false,
   );
   const [spreadIndex, setSpreadIndex] = useState(0);
-  const [turnAnim, setTurnAnim] = useState<{ id: number; dir: 1 | -1 } | null>(null);
+  const [turnState, setTurnState] = useState<{
+    id: number;
+    fromIdx: number;
+    toIdx: number;
+    dir: 1 | -1;
+  } | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
 
@@ -93,16 +98,16 @@ export function YearlyAlbumBookModal({
 
   useEffect(() => {
     setSpreadIndex(0);
-    setTurnAnim(null);
+    setTurnState(null);
     setViewerIndex(null);
     setAutoPlay(false);
   }, [bookKey]);
 
   useEffect(() => {
-    if (!turnAnim) return;
-    const timer = window.setTimeout(() => setTurnAnim(null), 520);
+    if (!turnState) return;
+    const timer = window.setTimeout(() => setTurnState(null), 680);
     return () => window.clearTimeout(timer);
-  }, [turnAnim]);
+  }, [turnState]);
 
   const yearBookQuery = useQuery({
     queryKey: ['year-book', album?.year, activeSpaceId],
@@ -254,10 +259,22 @@ export function YearlyAlbumBookModal({
     (nextIdx: number) => {
       if (nextIdx < 0 || nextIdx >= spreads.length || nextIdx === spreadIndex) return;
       const dir: 1 | -1 = nextIdx > spreadIndex ? 1 : -1;
-      setTurnAnim({ id: Date.now(), dir });
+      const fromSp = spreads[spreadIndex];
+      const toSp = spreads[nextIdx];
+      const bothBookPages =
+        !reducedMotion &&
+        fromSp &&
+        toSp &&
+        (fromSp.kind === 'graphical' || fromSp.kind === 'chapter') &&
+        (toSp.kind === 'graphical' || toSp.kind === 'chapter');
+      if (bothBookPages) {
+        setTurnState({ id: Date.now(), fromIdx: spreadIndex, toIdx: nextIdx, dir });
+      } else {
+        setTurnState(null);
+      }
       setSpreadIndex(nextIdx);
     },
-    [spreads.length, spreadIndex],
+    [spreads, spreadIndex, reducedMotion],
   );
 
   const goNext = useCallback(() => {
@@ -373,6 +390,51 @@ export function YearlyAlbumBookModal({
     };
   }, [availableYears, album]);
 
+  const renderBookPageHalf = (
+    entry: SpreadEntry,
+    forcedSide: 'both' | 'left' | 'right',
+    interactive = true,
+  ) => {
+    if (!mergedBookData) return null;
+    if (entry.kind === 'graphical') {
+      return (
+        <YearBookGraphicalSpread
+          year={bookSeed}
+          stats={mergedBookData.stats}
+          chapters={bookData?.chapters ?? mergedBookData.chapters}
+          side={forcedSide}
+          onJumpToMonth={jumpToMonth}
+        />
+      );
+    }
+    if (entry.kind === 'chapter') {
+      return (
+        <YearBookPhotoSpread
+          year={bookSeed}
+          chapter={mergedBookData.chapters[entry.chapterIndex]}
+          leftPageNumber={entry.chapterIndex * 2 + (isCustom ? 1 : 3)}
+          rightPageNumber={entry.chapterIndex * 2 + (isCustom ? 2 : 4)}
+          side={forcedSide}
+          chapterEyebrow={customAlbum ? customAlbum.title : undefined}
+          chapterSubtitle={customAlbum ? 'Keepsake Album' : undefined}
+          onOpenPhoto={(item) => {
+            if (!interactive) return;
+            const idx = allBookPhotos.findIndex((p) => p.id === item.id);
+            if (idx !== -1) setViewerIndex(idx);
+          }}
+          onToggleFavorite={interactive ? (id) => favoriteMutation.mutate(id) : undefined}
+          onPrevPage={interactive && canPrev ? goPrev : undefined}
+          onNextPage={interactive && canNext ? goNext : undefined}
+        />
+      );
+    }
+    return null;
+  };
+
+  const fromSpread = turnState ? spreads[turnState.fromIdx] : null;
+  const toSpread = turnState ? spreads[turnState.toIdx] : null;
+  const isTwoPageTurn = Boolean(!isMobile && turnState && fromSpread && toSpread);
+
   const modalContent = (
     <div
       role="dialog"
@@ -484,7 +546,7 @@ export function YearlyAlbumBookModal({
           <ChevronLeft className="h-5 w-5" />
         </button>
 
-        {/* 3D Open Book Container — fills full available page */}
+        {/* 3D Open Book Container — real 2-sided turning page with actual photos */}
         <div
           style={{ transformStyle: 'preserve-3d' }}
           className={cn(
@@ -492,23 +554,8 @@ export function YearlyAlbumBookModal({
             currentSpread.kind === 'cover' || currentSpread.kind === 'back' ? 'max-w-xl' : 'max-w-[1600px]',
           )}
         >
-          {/* Base Book Spread — unfolds in 3D with a translucent page-curl wave (never blank!) */}
-          <motion.div
-            key={currentSpread.key}
-            initial={
-              reducedMotion || !turnAnim
-                ? false
-                : {
-                    rotateY: turnAnim.dir > 0 ? 32 : -32,
-                    scale: 0.97,
-                  }
-            }
-            animate={{ rotateY: 0, scale: 1 }}
-            transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-            style={{
-              transformStyle: 'preserve-3d',
-              transformOrigin: turnAnim && turnAnim.dir < 0 ? 'right center' : 'left center',
-            }}
+          {/* Base Book Spread (always mounted underneath) */}
+          <div
             className={cn(
               'relative w-full h-full overflow-hidden rounded-2xl sm:rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)]',
               currentSpread.kind === 'cover' || currentSpread.kind === 'back'
@@ -516,17 +563,6 @@ export function YearlyAlbumBookModal({
                 : 'border-[6px] border-[#3d2518] dark:border-[#2a1a11] bg-[#f4ebd9] dark:bg-[#211b15] text-foreground',
             )}
           >
-            {/* Translucent sweeping page-curl light & spine shadow wave (photos stay 100% visible!) */}
-            {turnAnim && !reducedMotion && (
-              <motion.div
-                key={`wave-${turnAnim.id}`}
-                aria-hidden="true"
-                initial={{ x: turnAnim.dir > 0 ? '100%' : '-100%', opacity: 0.7 }}
-                animate={{ x: turnAnim.dir > 0 ? '-120%' : '120%', opacity: 0 }}
-                transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
-                className="pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-black/20 via-amber-100/35 to-black/20 z-30"
-              />
-            )}
             {/* Crimson silk bookmark ribbon on open spreads */}
             {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
               <div
@@ -592,50 +628,42 @@ export function YearlyAlbumBookModal({
               </div>
             )}
 
-            {currentSpread.kind === 'graphical' && mergedBookData && (
-              <div className="relative h-full w-full">
-                {/* Left/right click zones behind interactive buttons */}
-                {canPrev && (
-                  <div
-                    onClick={goPrev}
-                    title="Previous page"
-                    className="hidden md:block absolute inset-y-0 left-0 w-10 z-20 cursor-pointer"
-                  />
-                )}
-                {canNext && (
-                  <div
-                    onClick={goNext}
-                    title="Next page"
-                    className="hidden md:block absolute inset-y-0 right-0 w-10 z-20 cursor-pointer"
-                  />
-                )}
-                <YearBookGraphicalSpread
-                  year={bookSeed}
-                  stats={mergedBookData.stats}
-                  chapters={bookData?.chapters ?? mergedBookData.chapters}
-                  side={currentSpread.side}
-                  onJumpToMonth={jumpToMonth}
-                />
+            {/* During a desktop 2-page turn, show [leftBase | rightBase] underneath the turning 3D leaf */}
+            {isTwoPageTurn && fromSpread && toSpread ? (
+              <div className="grid h-full w-full grid-cols-2">
+                <div className="h-full overflow-hidden">
+                  {renderBookPageHalf(turnState!.dir > 0 ? fromSpread : toSpread, 'left', false)}
+                </div>
+                <div className="h-full overflow-hidden">
+                  {renderBookPageHalf(turnState!.dir > 0 ? toSpread : fromSpread, 'right', false)}
+                </div>
               </div>
-            )}
+            ) : (
+              <>
+                {currentSpread.kind === 'graphical' && mergedBookData && (
+                  <div className="relative h-full w-full">
+                    {canPrev && (
+                      <div
+                        onClick={goPrev}
+                        title="Previous page"
+                        className="hidden md:block absolute inset-y-0 left-0 w-10 z-20 cursor-pointer"
+                      />
+                    )}
+                    {canNext && (
+                      <div
+                        onClick={goNext}
+                        title="Next page"
+                        className="hidden md:block absolute inset-y-0 right-0 w-10 z-20 cursor-pointer"
+                      />
+                    )}
+                    {renderBookPageHalf(currentSpread, currentSpread.side, true)}
+                  </div>
+                )}
 
-            {currentSpread.kind === 'chapter' && mergedBookData && (
-              <YearBookPhotoSpread
-                year={bookSeed}
-                chapter={mergedBookData.chapters[currentSpread.chapterIndex]}
-                leftPageNumber={currentSpread.chapterIndex * 2 + (isCustom ? 1 : 3)}
-                rightPageNumber={currentSpread.chapterIndex * 2 + (isCustom ? 2 : 4)}
-                side={currentSpread.side}
-                chapterEyebrow={customAlbum ? customAlbum.title : undefined}
-                chapterSubtitle={customAlbum ? 'Keepsake Album' : undefined}
-                onOpenPhoto={(item) => {
-                  const idx = allBookPhotos.findIndex((p) => p.id === item.id);
-                  if (idx !== -1) setViewerIndex(idx);
-                }}
-                onToggleFavorite={(id) => favoriteMutation.mutate(id)}
-                onPrevPage={canPrev ? goPrev : undefined}
-                onNextPage={canNext ? goNext : undefined}
-              />
+                {currentSpread.kind === 'chapter' && mergedBookData && (
+                  renderBookPageHalf(currentSpread, currentSpread.side, true)
+                )}
+              </>
             )}
 
             {currentSpread.kind === 'back' && mergedBookData && (
@@ -705,7 +733,53 @@ export function YearlyAlbumBookModal({
                 )}
               </div>
             )}
-          </motion.div>
+          </div>
+
+          {/* Real 2-Sided 3D Turning Page Leaf (Desktop: turns right->left or left->right with actual photos on both faces!) */}
+          {isTwoPageTurn && turnState && fromSpread && toSpread && (
+            <motion.div
+              key={turnState.id}
+              aria-hidden="true"
+              initial={{ rotateY: 0 }}
+              animate={{ rotateY: turnState.dir > 0 ? -180 : 180 }}
+              transition={{ duration: 0.62, ease: [0.32, 0.72, 0.24, 1] }}
+              onAnimationComplete={() =>
+                setTurnState((cur) => (cur?.id === turnState.id ? null : cur))
+              }
+              style={{
+                transformStyle: 'preserve-3d',
+                transformOrigin: turnState.dir > 0 ? 'left center' : 'right center',
+              }}
+              className={cn(
+                'pointer-events-none hidden md:block absolute inset-y-[6px] w-[calc(50%-6px)] z-40',
+                turnState.dir > 0 ? 'left-1/2' : 'right-1/2',
+              )}
+            >
+              {/* Front of turning leaf */}
+              <div
+                style={{ backfaceVisibility: 'hidden' }}
+                className={cn(
+                  'absolute inset-0 overflow-hidden shadow-[0_14px_40px_rgba(0,0,0,0.45)]',
+                  turnState.dir > 0 ? 'rounded-r-2xl' : 'rounded-l-2xl',
+                )}
+              >
+                {renderBookPageHalf(fromSpread, turnState.dir > 0 ? 'right' : 'left', false)}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/20 via-transparent to-black/10" />
+              </div>
+
+              {/* Back of turning leaf */}
+              <div
+                style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
+                className={cn(
+                  'absolute inset-0 overflow-hidden shadow-[0_14px_40px_rgba(0,0,0,0.45)]',
+                  turnState.dir > 0 ? 'rounded-l-2xl' : 'rounded-r-2xl',
+                )}
+              >
+                {renderBookPageHalf(toSpread, turnState.dir > 0 ? 'left' : 'right', false)}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-black/20 via-transparent to-black/10" />
+              </div>
+            </motion.div>
+          )}
         </div>
 
         <button
