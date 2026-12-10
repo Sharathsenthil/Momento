@@ -275,14 +275,15 @@ export function YearlyAlbumBookModal({
 
   useEffect(() => {
     if (!bookData) return;
-    const nextSpread = spreads[spreadIndex + 1];
-    if (nextSpread?.kind === 'chapter') {
-      const ch = bookData.chapters[nextSpread.chapterIndex];
-      ch?.items.slice(0, 6).forEach((item) => {
-        const img = new Image();
-        img.src = `/api/media/thumb/${item.id}`;
-      });
-    }
+    [spreads[spreadIndex + 1], spreads[spreadIndex + 2]].forEach((nextSpread) => {
+      if (nextSpread?.kind === 'chapter') {
+        const ch = bookData.chapters[nextSpread.chapterIndex];
+        ch?.items.slice(0, 5).forEach((item) => {
+          const img = new Image();
+          img.src = `/api/media/${item.id}/thumbnail`;
+        });
+      }
+    });
   }, [spreadIndex, spreads, bookData]);
 
   useEffect(() => {
@@ -332,7 +333,7 @@ export function YearlyAlbumBookModal({
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
-      className="fixed inset-0 z-[60] flex h-[100dvh] w-screen flex-col bg-zinc-950/95 backdrop-blur-md text-white overflow-hidden"
+      className="fixed inset-0 z-[60] flex h-[100dvh] w-screen flex-col bg-zinc-950/95 text-white overflow-hidden"
     >
       {/* Floating Candlelight Bokeh */}
       {!reducedMotion &&

@@ -239,7 +239,7 @@ const FRAME_STYLES: FrameStyle[] = ['taped', 'gold', 'corners', 'wax', 'stitched
 
 function AgedPhotoPrint({
   item,
-  index,
+  index: _index,
   tilt = 0,
   frameStyle = 'taped',
   className,
@@ -271,10 +271,10 @@ function AgedPhotoPrint({
 
   return (
     <motion.div
-      initial={reducedMotion ? false : { opacity: 0, scale: 0.94, rotate: tilt }}
-      animate={{ opacity: 1, scale: 1, rotate: tilt }}
+      initial={reducedMotion ? false : { opacity: 0, rotate: tilt }}
+      animate={{ opacity: 1, rotate: tilt }}
       whileHover={reducedMotion ? undefined : { scale: 1.03, rotate: 0, zIndex: 20 }}
-      transition={{ duration: 0.35, delay: Math.min(index * 0.05, 0.25) }}
+      transition={{ duration: 0.16 }}
       className={cn('group relative min-h-0', frameClasses[frameStyle], className)}
     >
       {frameStyle === 'taped' && (
@@ -322,7 +322,8 @@ function AgedPhotoPrint({
         <ThumbImage
           mediaId={item.id}
           alt={item.fileName}
-          className="h-full w-full object-cover sepia-[0.08] contrast-[1.02] transition-transform duration-700 group-hover:scale-105 group-hover:sepia-0"
+          priority
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
       </button>
 
@@ -353,7 +354,7 @@ function AgedPhotoPrint({
             onToggleFavorite(item.id);
           }}
           ariaLabel={item.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-          className="absolute top-2.5 right-2.5 h-6 w-6 bg-black/45 text-white backdrop-blur-sm hover:bg-black/65 z-10"
+          className="absolute top-2.5 right-2.5 h-6 w-6 bg-black/55 text-white hover:bg-black/75 z-10"
           iconClassName="h-3 w-3"
         />
       )}

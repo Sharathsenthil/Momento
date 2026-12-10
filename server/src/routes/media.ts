@@ -803,7 +803,7 @@ router.get('/year-book', async (req, res, next) => {
           })
             .select(MEDIA_LIST_PROJECTION)
             .sort({ captureDate: 1, _id: 1 })
-            .limit(60)
+            .limit(20)
             .lean(),
         ),
       ),
