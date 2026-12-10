@@ -108,6 +108,9 @@ export function AppShell() {
       void import('@/pages/FoldersPage');
       void import('@/pages/LocationsPage');
       void import('@/pages/SpacesPage');
+      void import('@/pages/AlbumDetailPage');
+      void import('@/pages/ConnectedAccountsPage');
+      void import('@/pages/SettingsPage');
     }, 1500);
     return () => window.clearTimeout(timer);
   }, []);

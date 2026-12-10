@@ -177,3 +177,8 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 ## Book modal chunk preload (fix: animations missing after reload)
 - After a page reload the lazy `YearlyAlbumBookModal` chunk was fetched and parsed on the first click, so the pop-out and page-turn animations were skipped or janky. Added `components/gallery/preloadBookModal.ts` (single shared import promise); `MemoriesPage` and `AlbumsPage` now start it on mount and their `lazy()` wrappers reuse it.
 - **Not verified in a browser** — please reload and click a book to confirm.
+
+## Book data prefetch on hover + remaining page preloads
+- New `components/gallery/bookPrefetch.ts`: resting the pointer on (250 ms), focusing or pressing a book on the Memories shelf or Albums bookshelf prefetches its book data (same query keys/staleTime as `YearlyAlbumBookModal`) and the modal chunk, so "Open Book" is usually enabled immediately.
+- `AppShell` idle preload now also warms Album Detail, Connected Accounts and Settings.
+- **Not verified in a browser.**

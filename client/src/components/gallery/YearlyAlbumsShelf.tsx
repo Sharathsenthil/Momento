@@ -1,7 +1,10 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { BookOpen, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSpace } from '@/context/SpaceContext';
 import { cn } from '@/lib/utils';
+import { hoverIntent, prefetchYearBook } from './bookPrefetch';
 import { YearBookAnimatedCover } from './YearBookAnimatedCover';
 import type { BookOriginRect } from './YearlyAlbumBookModal';
 import type { YearAlbumSummary } from './yearBookTypes';
@@ -27,6 +30,8 @@ export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
   const [collapsed, setCollapsed] = useState(false);
   const [perShelf, setPerShelf] = useState(getYearsPerShelf);
   const reducedMotion = useReducedMotion();
+  const queryClient = useQueryClient();
+  const { activeSpaceId } = useSpace();
 
   useEffect(() => {
     const onResize = () => setPerShelf(getYearsPerShelf());
@@ -115,6 +120,9 @@ export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
                           <motion.button
                             key={yr.year}
                             type="button"
+                            {...hoverIntent(() => prefetchYearBook(queryClient, yr.year, activeSpaceId))}
+                            onPointerDown={() => prefetchYearBook(queryClient, yr.year, activeSpaceId)}
+                            onFocus={() => prefetchYearBook(queryClient, yr.year, activeSpaceId)}
                             onClick={(e) => {
                               const r = e.currentTarget.getBoundingClientRect();
                               onOpenYear(

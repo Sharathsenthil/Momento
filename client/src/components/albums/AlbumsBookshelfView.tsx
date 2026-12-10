@@ -3,6 +3,8 @@ import { motion, useReducedMotion } from 'motion/react';
 import { BookOpen, Settings2, Trash2 } from 'lucide-react';
 import { YearBookAnimatedCover } from '@/components/gallery/YearBookAnimatedCover';
 import type { CustomAlbumBookInput } from '@/components/gallery/YearlyAlbumBookModal';
+import { useQueryClient } from '@tanstack/react-query';
+import { hoverIntent, prefetchAlbumBook } from '@/components/gallery/bookPrefetch';
 import { Badge } from '@/components/ui/badge';
 
 export interface BookshelfAlbumItem {
@@ -43,6 +45,7 @@ export function AlbumsBookshelfView({
   onDeleteAlbum: (albumId: string) => void;
 }) {
   const reducedMotion = useReducedMotion();
+  const queryClient = useQueryClient();
   const [perShelf, setPerShelf] = useState(getBooksPerShelf);
 
   useEffect(() => {
@@ -131,6 +134,9 @@ export function AlbumsBookshelfView({
 
                       <button
                         type="button"
+                        {...hoverIntent(() => prefetchAlbumBook(queryClient, album.id))}
+                        onPointerDown={() => prefetchAlbumBook(queryClient, album.id)}
+                        onFocus={() => prefetchAlbumBook(queryClient, album.id)}
                         onClick={(e) => {
                           const r = e.currentTarget.getBoundingClientRect();
                           onOpenBook(
