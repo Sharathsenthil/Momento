@@ -271,8 +271,8 @@ function AgedPhotoPrint({
 
   return (
     <motion.div
-      initial={reducedMotion ? false : { opacity: 0, rotate: tilt }}
-      animate={{ opacity: 1, rotate: tilt }}
+      initial={false}
+      animate={{ rotate: tilt }}
       whileHover={reducedMotion ? undefined : { scale: 1.03, rotate: 0, zIndex: 20 }}
       transition={{ duration: 0.16 }}
       className={cn('group relative min-h-0', frameClasses[frameStyle], className)}

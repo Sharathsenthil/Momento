@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDrag } from '@use-gesture/react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
   BookOpen,
@@ -158,13 +158,34 @@ export function YearlyAlbumBookModal({
     };
   }, [isCustom, yearBookQuery.data, customAlbumQuery.data, bookSeed]);
 
+  const mergedBookData = useMemo<YearBookResponse | undefined>(() => {
+    if (!bookData) return undefined;
+    if (isCustom || bookData.chapters.length <= 1) return bookData;
+    // Combine consecutive sparse chapters (< 4 photos) so no spread feels empty with only 2 photos
+    const merged: YearBookChapter[] = [];
+    for (const ch of bookData.chapters) {
+      const prev = merged[merged.length - 1];
+      if (prev && (prev.items.length < 4 || ch.items.length < 4) && prev.items.length + ch.items.length <= 8) {
+        merged[merged.length - 1] = {
+          ...prev,
+          label: `${prev.label} & ${ch.label}`,
+          totalInMonth: prev.totalInMonth + ch.totalInMonth,
+          items: [...prev.items, ...ch.items],
+        };
+      } else {
+        merged.push({ ...ch });
+      }
+    }
+    return { ...bookData, chapters: merged };
+  }, [bookData, isCustom]);
+
   const isLoading = isCustom ? customAlbumQuery.isLoading : yearBookQuery.isLoading;
   const isError = isCustom ? customAlbumQuery.isError : yearBookQuery.isError;
   const refetch = isCustom ? customAlbumQuery.refetch : yearBookQuery.refetch;
 
   const spreads = useMemo<SpreadEntry[]>(() => {
     const list: SpreadEntry[] = [{ kind: 'cover', key: `cover-${bookKey}`, label: 'Cover' }];
-    if (bookData) {
+    if (mergedBookData) {
       if (!isCustom) {
         if (isMobile) {
           list.push({ kind: 'graphical', key: `graph-l-${bookKey}`, label: 'Prologue', side: 'left' });
@@ -173,7 +194,7 @@ export function YearlyAlbumBookModal({
           list.push({ kind: 'graphical', key: `graph-${bookKey}`, label: 'Our Story', side: 'both' });
         }
       }
-      bookData.chapters.forEach((ch, idx) => {
+      mergedBookData.chapters.forEach((ch, idx) => {
         if (isMobile) {
           list.push({
             kind: 'chapter',
@@ -202,7 +223,7 @@ export function YearlyAlbumBookModal({
       list.push({ kind: 'back', key: `back-${bookKey}`, label: 'Summary' });
     }
     return list;
-  }, [bookKey, bookData, isCustom, isMobile]);
+  }, [bookKey, mergedBookData, isCustom, isMobile]);
 
   const currentSpread = spreads[spreadIndex] ?? spreads[0];
   const canPrev = spreadIndex > 0;
@@ -238,18 +259,25 @@ export function YearlyAlbumBookModal({
 
   const jumpToMonth = useCallback(
     (month: number) => {
-      const idx = spreads.findIndex(
-        (s) => s.kind === 'chapter' && bookData?.chapters[s.chapterIndex]?.month === month,
-      );
+      if (!mergedBookData) return;
+      const idx = spreads.findIndex((s) => {
+        if (s.kind !== 'chapter') return false;
+        const ch = mergedBookData.chapters[s.chapterIndex];
+        if (!ch) return false;
+        if (ch.month === month) return true;
+        // Also match if this chapter was merged from multiple months (e.g. "March & April")
+        const rawCh = bookData?.chapters.find((rc) => rc.month === month);
+        return rawCh ? ch.label.includes(rawCh.label) : false;
+      });
       if (idx !== -1) goToSpread(idx);
     },
-    [spreads, bookData, goToSpread],
+    [spreads, mergedBookData, bookData, goToSpread],
   );
 
   const allBookPhotos = useMemo<MediaFileItem[]>(() => {
-    if (!bookData) return [];
-    return bookData.chapters.flatMap((c) => c.items);
-  }, [bookData]);
+    if (!mergedBookData) return [];
+    return mergedBookData.chapters.flatMap((c) => c.items);
+  }, [mergedBookData]);
 
   const favoriteMutation = useMutation({
     mutationFn: (mediaId: string) =>
@@ -274,17 +302,17 @@ export function YearlyAlbumBookModal({
   });
 
   useEffect(() => {
-    if (!bookData) return;
+    if (!mergedBookData) return;
     [spreads[spreadIndex + 1], spreads[spreadIndex + 2]].forEach((nextSpread) => {
       if (nextSpread?.kind === 'chapter') {
-        const ch = bookData.chapters[nextSpread.chapterIndex];
+        const ch = mergedBookData.chapters[nextSpread.chapterIndex];
         ch?.items.slice(0, 8).forEach((item) => {
           const img = new Image();
           img.src = `/api/media/${item.id}/thumbnail`;
         });
       }
     });
-  }, [spreadIndex, spreads, bookData]);
+  }, [spreadIndex, spreads, mergedBookData]);
 
   useEffect(() => {
     if (viewerIndex !== null) return;
@@ -513,7 +541,7 @@ export function YearlyAlbumBookModal({
               </div>
             )}
 
-            {currentSpread.kind === 'graphical' && bookData && (
+            {currentSpread.kind === 'graphical' && mergedBookData && (
               <div className="relative h-full w-full">
                 {/* Left/right click zones behind interactive buttons */}
                 {canPrev && (
@@ -532,18 +560,18 @@ export function YearlyAlbumBookModal({
                 )}
                 <YearBookGraphicalSpread
                   year={bookSeed}
-                  stats={bookData.stats}
-                  chapters={bookData.chapters}
+                  stats={mergedBookData.stats}
+                  chapters={bookData?.chapters ?? mergedBookData.chapters}
                   side={currentSpread.side}
                   onJumpToMonth={jumpToMonth}
                 />
               </div>
             )}
 
-            {currentSpread.kind === 'chapter' && bookData && (
+            {currentSpread.kind === 'chapter' && mergedBookData && (
               <YearBookPhotoSpread
                 year={bookSeed}
-                chapter={bookData.chapters[currentSpread.chapterIndex]}
+                chapter={mergedBookData.chapters[currentSpread.chapterIndex]}
                 leftPageNumber={currentSpread.chapterIndex * 2 + (isCustom ? 1 : 3)}
                 rightPageNumber={currentSpread.chapterIndex * 2 + (isCustom ? 2 : 4)}
                 side={currentSpread.side}
@@ -559,7 +587,7 @@ export function YearlyAlbumBookModal({
               />
             )}
 
-            {currentSpread.kind === 'back' && bookData && (
+            {currentSpread.kind === 'back' && mergedBookData && (
               <div className="relative flex h-full w-full flex-col items-center justify-center p-8 text-center">
                 <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-rose-500/30 to-amber-500/20 border border-rose-300/25 text-rose-300 mb-4 shadow-lg">
                   <Heart className="h-6 w-6 fill-rose-400 text-rose-400" />
@@ -568,7 +596,7 @@ export function YearlyAlbumBookModal({
                   {customAlbum ? customAlbum.title : `That was ${album?.year}`}
                 </h3>
                 <p className="mt-2 max-w-md font-romantic italic text-base sm:text-lg text-white/80">
-                  {bookData.stats.totalCount.toLocaleString()} cherished memories — kept safe forever.
+                  {mergedBookData.stats.totalCount.toLocaleString()} cherished memories — kept safe forever.
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -622,61 +650,59 @@ export function YearlyAlbumBookModal({
             )}
           </div>
 
-          {/* True 3D Hinged Page-Flip Overlay (sits OUTSIDE overflow-hidden so rotateY renders in real 3D!) */}
-          <AnimatePresence>
-            {flipLeaf && !reducedMotion && (currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
-              <motion.div
-                key={flipLeaf.id}
-                aria-hidden="true"
-                initial={{ rotateY: 0 }}
-                animate={{ rotateY: flipLeaf.dir > 0 ? -180 : 180 }}
-                transition={{ duration: 0.68, ease: [0.32, 0.72, 0.24, 1] }}
-                onAnimationComplete={() => setFlipLeaf(null)}
-                style={{
-                  transformStyle: 'preserve-3d',
-                  transformOrigin: isMobile
+          {/* True 3D Hinged Page-Flip Overlay (no AnimatePresence unmount flicker!) */}
+          {flipLeaf && !reducedMotion && (currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
+            <motion.div
+              key={flipLeaf.id}
+              aria-hidden="true"
+              initial={{ rotateY: 0 }}
+              animate={{ rotateY: flipLeaf.dir > 0 ? -180 : 180 }}
+              transition={{ duration: 0.58, ease: [0.32, 0.72, 0.24, 1] }}
+              onAnimationComplete={() => setFlipLeaf(null)}
+              style={{
+                transformStyle: 'preserve-3d',
+                transformOrigin: isMobile
+                  ? 'left center'
+                  : flipLeaf.dir > 0
                     ? 'left center'
-                    : flipLeaf.dir > 0
-                      ? 'left center'
-                      : 'right center',
-                }}
+                    : 'right center',
+              }}
+              className={cn(
+                'pointer-events-none absolute inset-y-1.5 z-40',
+                isMobile
+                  ? 'inset-x-1.5'
+                  : flipLeaf.dir > 0
+                    ? 'left-1/2 w-[calc(50%-6px)]'
+                    : 'right-1/2 w-[calc(50%-6px)]',
+              )}
+            >
+              {/* Front of turning leaf */}
+              <div
+                style={{ backfaceVisibility: 'hidden' }}
                 className={cn(
-                  'pointer-events-none absolute inset-y-1.5 z-40',
-                  isMobile
-                    ? 'inset-x-1.5'
-                    : flipLeaf.dir > 0
-                      ? 'left-1/2 w-[calc(50%-6px)]'
-                      : 'right-1/2 w-[calc(50%-6px)]',
+                  'absolute inset-0 shadow-[0_12px_36px_rgba(0,0,0,0.45)] border border-[#bfa882]/70 dark:border-[#5e4d3a]/70',
+                  flipLeaf.dir > 0 ? 'rounded-r-2xl' : 'rounded-l-2xl',
+                  'bg-gradient-to-br from-[#f6eedb] via-[#ead8b8] to-[#dcc39a] dark:from-[#2c231b] dark:via-[#221b14] dark:to-[#18130e]',
                 )}
               >
-                {/* Front of turning leaf */}
-                <div
-                  style={{ backfaceVisibility: 'hidden' }}
-                  className={cn(
-                    'absolute inset-0 shadow-[0_12px_36px_rgba(0,0,0,0.45)] border border-[#bfa882]/70 dark:border-[#5e4d3a]/70',
-                    flipLeaf.dir > 0 ? 'rounded-r-2xl' : 'rounded-l-2xl',
-                    'bg-gradient-to-br from-[#f6eedb] via-[#ead8b8] to-[#dcc39a] dark:from-[#2c231b] dark:via-[#221b14] dark:to-[#18130e]',
-                  )}
-                >
-                  <div className="absolute inset-4 border border-[#bfa882]/40 dark:border-[#63513d]/40 rounded-md" />
-                  <div className="absolute inset-0 bg-gradient-to-r from-black/20 via-amber-50/25 to-transparent" />
-                </div>
+                <div className="absolute inset-4 border border-[#bfa882]/40 dark:border-[#63513d]/40 rounded-md" />
+                <div className="absolute inset-0 bg-gradient-to-r from-black/20 via-amber-50/25 to-transparent" />
+              </div>
 
-                {/* Back of turning leaf (visible as it crosses 90deg -> 180deg!) */}
-                <div
-                  style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
-                  className={cn(
-                    'absolute inset-0 shadow-[0_12px_36px_rgba(0,0,0,0.45)] border border-[#bfa882]/70 dark:border-[#5e4d3a]/70',
-                    flipLeaf.dir > 0 ? 'rounded-l-2xl' : 'rounded-r-2xl',
-                    'bg-gradient-to-bl from-[#f4ebd9] via-[#e8d5b5] to-[#d9bf94] dark:from-[#282018] dark:via-[#1f1812] dark:to-[#16110c]',
-                  )}
-                >
-                  <div className="absolute inset-4 border border-[#bfa882]/40 dark:border-[#63513d]/40 rounded-md" />
-                  <div className="absolute inset-0 bg-gradient-to-l from-black/20 via-amber-50/20 to-transparent" />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              {/* Back of turning leaf */}
+              <div
+                style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
+                className={cn(
+                  'absolute inset-0 shadow-[0_12px_36px_rgba(0,0,0,0.45)] border border-[#bfa882]/70 dark:border-[#5e4d3a]/70',
+                  flipLeaf.dir > 0 ? 'rounded-l-2xl' : 'rounded-r-2xl',
+                  'bg-gradient-to-bl from-[#f4ebd9] via-[#e8d5b5] to-[#d9bf94] dark:from-[#282018] dark:via-[#1f1812] dark:to-[#16110c]',
+                )}
+              >
+                <div className="absolute inset-4 border border-[#bfa882]/40 dark:border-[#63513d]/40 rounded-md" />
+                <div className="absolute inset-0 bg-gradient-to-l from-black/20 via-amber-50/20 to-transparent" />
+              </div>
+            </motion.div>
+          )}
         </div>
 
         <button

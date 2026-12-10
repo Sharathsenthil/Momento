@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 const THUMB_RETRY_DELAYS_MS = [1500, 4000, 9000];
@@ -21,6 +21,7 @@ export const ThumbImage = memo(function ThumbImage({
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -28,9 +29,19 @@ export const ThumbImage = memo(function ThumbImage({
   useEffect(() => {
     window.clearTimeout(timerRef.current);
     setAttempt(0);
-    setLoaded(false);
     setFailed(false);
+    if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
   }, [mediaId]);
+
+  useLayoutEffect(() => {
+    if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [mediaId, attempt]);
 
   const handleError = () => {
     if (attempt >= THUMB_RETRY_DELAYS_MS.length) {
@@ -58,6 +69,7 @@ export const ThumbImage = memo(function ThumbImage({
         </button>
       ) : (
         <img
+          ref={imgRef}
           src={attempt === 0 ? `/api/media/${mediaId}/thumbnail` : `/api/media/${mediaId}/thumbnail?r=${attempt}`}
           alt={alt}
           loading={priority ? 'eager' : 'lazy'}
