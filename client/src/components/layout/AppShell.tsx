@@ -337,9 +337,9 @@ export function AppShell() {
   );
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex overflow-x-hidden">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-72 shrink-0 border-r bg-card/40 sticky top-0 h-screen">
+    <div className="min-h-screen bg-background text-foreground flex overflow-x-clip">
+      {/* Desktop Sidebar (fixed to viewport so it never scrolls with content) */}
+      <aside className="hidden lg:block lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 w-72 shrink-0 border-r bg-card/70 backdrop-blur-md">
         {SidebarContent}
       </aside>
 
@@ -367,7 +367,7 @@ export function AppShell() {
       )}
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-72">
         <header
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
           className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur px-3 sm:px-5 lg:px-8"
