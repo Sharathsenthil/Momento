@@ -546,30 +546,28 @@ export function YearlyAlbumBookModal({
           <ChevronLeft className="h-5 w-5" />
         </button>
 
-        {/* 3D Open Book Container — real 2-sided turning page with actual photos */}
+        {/* 3D Open Book Container — perspective + preserve-3d directly on parent */}
         <div
-          style={{ transformStyle: 'preserve-3d' }}
+          style={{ perspective: '2200px', transformStyle: 'preserve-3d' }}
           className={cn(
             'relative w-full h-full flex items-center justify-center',
             currentSpread.kind === 'cover' || currentSpread.kind === 'back' ? 'max-w-xl' : 'max-w-[1600px]',
           )}
         >
-          {/* Base Book Spread (with slow 3D swing when opening/closing Front or Back Cover) */}
+          {/* Base Book Spread (constant key so React never remounts mid-turn) */}
           <motion.div
-            key={isCoverOrEdgeTurn ? currentSpread.key : 'open-book-base'}
-            initial={
+            key="book-stage-base"
+            initial={false}
+            animate={
               isCoverOrEdgeTurn && turnState && !reducedMotion
                 ? {
-                    rotateY: turnState.dir > 0 ? 48 : -48,
-                    scale: 0.96,
-                    opacity: 0.65,
+                    rotateY: [turnState.dir > 0 ? 35 : -35, 0],
+                    scale: [0.96, 1],
                   }
-                : false
+                : { rotateY: 0, scale: 1 }
             }
-            animate={{ rotateY: 0, scale: 1, opacity: 1 }}
             transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
             style={{
-              transformStyle: 'preserve-3d',
               transformOrigin:
                 turnState && turnState.dir < 0 ? 'right center' : 'left center',
             }}
@@ -772,13 +770,13 @@ export function YearlyAlbumBookModal({
             )}
           </motion.div>
 
-          {/* Real 2-Sided 3D Turning Page Leaf (slow 1.05s turn with actual photos on both faces!) */}
+          {/* Real 2-Sided 3D Turning Page Leaf (elevated on Z-axis so it never clips into base!) */}
           {isTwoPageTurn && turnState && fromSpread && toSpread && (
             <motion.div
               key={turnState.id}
               aria-hidden="true"
-              initial={{ rotateY: 0 }}
-              animate={{ rotateY: turnState.dir > 0 ? -180 : 180 }}
+              initial={{ rotateY: 0, z: 4 }}
+              animate={{ rotateY: turnState.dir > 0 ? -180 : 180, z: 4 }}
               transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
               onAnimationComplete={() =>
                 setTurnState((cur) => (cur?.id === turnState.id ? null : cur))
