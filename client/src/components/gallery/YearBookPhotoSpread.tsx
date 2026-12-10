@@ -395,8 +395,10 @@ export function YearBookPhotoSpread({
   const leftQuote = VINTAGE_QUOTES[(year + chapter.month - 1) % VINTAGE_QUOTES.length];
   const rightQuote = VINTAGE_QUOTES[(year + chapter.month + 4) % VINTAGE_QUOTES.length];
 
-  const leftItems = items.slice(0, Math.min(2, Math.max(1, Math.ceil(items.length / 2))));
-  const rightItems = items.slice(leftItems.length, leftItems.length + 3);
+  // Vary split across 3..9 photos (up to 4 on Left, up to 5 on Right)
+  const leftCount = Math.min(4, Math.max(1, Math.floor(items.length / 2)));
+  const leftItems = items.slice(0, leftCount);
+  const rightItems = items.slice(leftCount, leftCount + 5);
 
   const renderLeftCollage = () => {
     if (leftItems.length === 1) {
@@ -415,6 +417,97 @@ export function YearBookPhotoSpread({
             />
           </div>
           <QuoteNote quote={leftQuote} />
+        </div>
+      );
+    }
+
+    if (leftItems.length === 3) {
+      const alt = (year + chapter.month) % 2 === 0;
+      return (
+        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
+          <AgedPhotoPrint
+            item={leftItems[0]}
+            index={0}
+            tilt={alt ? -1.4 : 1.5}
+            frameStyle={frameFor(0)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-7 row-span-6 col-start-1 row-start-1' : 'col-span-11 row-span-5 col-start-1 row-start-1'}
+          />
+          <AgedPhotoPrint
+            item={leftItems[1]}
+            index={1}
+            tilt={alt ? 1.8 : -1.6}
+            frameStyle={frameFor(1)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-5 row-span-5 col-start-8 row-start-1' : 'col-span-6 row-span-5 col-start-1 row-start-8'}
+          />
+          <AgedPhotoPrint
+            item={leftItems[2]}
+            index={2}
+            tilt={alt ? 1.1 : 1.3}
+            frameStyle={frameFor(2)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-8 row-span-5 col-start-5 row-start-8' : 'col-span-6 row-span-5 col-start-7 row-start-8'}
+          />
+          <QuoteNote
+            quote={leftQuote}
+            className={alt ? 'col-span-4 row-span-5 col-start-1 row-start-8' : 'col-span-12 row-span-2 col-start-1 row-start-6'}
+          />
+        </div>
+      );
+    }
+
+    if (leftItems.length >= 4) {
+      const alt = (year + chapter.month) % 2 === 0;
+      return (
+        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
+          <AgedPhotoPrint
+            item={leftItems[0]}
+            index={0}
+            tilt={-1.3}
+            frameStyle={frameFor(0)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-7 row-span-5 col-start-1 row-start-1' : 'col-span-5 row-span-5 col-start-1 row-start-1'}
+          />
+          <AgedPhotoPrint
+            item={leftItems[1]}
+            index={1}
+            tilt={1.6}
+            frameStyle={frameFor(1)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-5 row-span-5 col-start-8 row-start-1' : 'col-span-7 row-span-5 col-start-6 row-start-1'}
+          />
+          <QuoteNote quote={leftQuote} className="col-span-12 row-span-2 col-start-1 row-start-6" />
+          <AgedPhotoPrint
+            item={leftItems[2]}
+            index={2}
+            tilt={1.4}
+            frameStyle={frameFor(2)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-5 row-span-5 col-start-1 row-start-8' : 'col-span-7 row-span-5 col-start-1 row-start-8'}
+          />
+          <AgedPhotoPrint
+            item={leftItems[3]}
+            index={3}
+            tilt={-1.5}
+            frameStyle={frameFor(3)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-7 row-span-5 col-start-6 row-start-8' : 'col-span-5 row-span-5 col-start-8 row-start-8'}
+          />
         </div>
       );
     }
@@ -497,6 +590,113 @@ export function YearBookPhotoSpread({
             onToggleFavorite={onToggleFavorite}
             reducedMotion={reducedMotion}
             className="col-span-9 row-span-5 col-start-1 row-start-8"
+          />
+        </div>
+      );
+    }
+
+    if (rightItems.length === 4) {
+      const alt = (year + chapter.month) % 2 === 0;
+      return (
+        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
+          <QuoteNote quote={rightQuote} className="col-span-12 row-span-2 col-start-1 row-start-1" />
+          <AgedPhotoPrint
+            item={rightItems[0]}
+            index={2}
+            tilt={-1.4}
+            frameStyle={frameFor(2)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-7 row-span-5 col-start-1 row-start-3' : 'col-span-5 row-span-5 col-start-1 row-start-3'}
+          />
+          <AgedPhotoPrint
+            item={rightItems[1]}
+            index={3}
+            tilt={1.7}
+            frameStyle={frameFor(3)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-5 row-span-5 col-start-8 row-start-3' : 'col-span-7 row-span-5 col-start-6 row-start-3'}
+          />
+          <AgedPhotoPrint
+            item={rightItems[2]}
+            index={4}
+            tilt={1.3}
+            frameStyle={frameFor(4)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-5 row-span-5 col-start-1 row-start-8' : 'col-span-7 row-span-5 col-start-1 row-start-8'}
+          />
+          <AgedPhotoPrint
+            item={rightItems[3]}
+            index={5}
+            tilt={-1.5}
+            frameStyle={frameFor(5)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className={alt ? 'col-span-7 row-span-5 col-start-6 row-start-8' : 'col-span-5 row-span-5 col-start-8 row-start-8'}
+          />
+        </div>
+      );
+    }
+
+    if (rightItems.length >= 5) {
+      return (
+        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2 py-1">
+          <AgedPhotoPrint
+            item={rightItems[0]}
+            index={2}
+            tilt={-1.2}
+            frameStyle={frameFor(2)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-6 row-span-4 col-start-1 row-start-1"
+          />
+          <AgedPhotoPrint
+            item={rightItems[1]}
+            index={3}
+            tilt={1.4}
+            frameStyle={frameFor(3)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-6 row-span-4 col-start-7 row-start-1"
+          />
+          <QuoteNote quote={rightQuote} className="col-span-12 row-span-2 col-start-1 row-start-5" />
+          <AgedPhotoPrint
+            item={rightItems[2]}
+            index={4}
+            tilt={1.1}
+            frameStyle={frameFor(4)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-4 row-span-6 col-start-1 row-start-7"
+          />
+          <AgedPhotoPrint
+            item={rightItems[3]}
+            index={5}
+            tilt={-1.3}
+            frameStyle={frameFor(5)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-4 row-span-6 col-start-5 row-start-7"
+          />
+          <AgedPhotoPrint
+            item={rightItems[4]}
+            index={6}
+            tilt={1.5}
+            frameStyle={frameFor(6)}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-4 row-span-6 col-start-9 row-start-7"
           />
         </div>
       );

@@ -130,12 +130,22 @@ export function YearlyAlbumBookModal({
     if (!customAlbumQuery.data) return undefined;
     const items = customAlbumQuery.data.items;
     const chapters: YearBookChapter[] = [];
-    for (let i = 0; i < items.length; i += 5) {
-      let slice = items.slice(i, i + 5);
-      if (slice.length < 4 && items.length >= 5) {
-        slice = items.slice(items.length - 5);
-      }
+    const chunkSizes = [5, 7, 6, 8, 4, 9];
+    let cursor = 0;
+    while (cursor < items.length) {
       const idx = chapters.length;
+      const targetSize = chunkSizes[idx % chunkSizes.length];
+      let slice = items.slice(cursor, cursor + targetSize);
+      // Avoid leaving < 3 photos in the final spread when total >= 3
+      const remainingAfter = items.length - (cursor + slice.length);
+      if (remainingAfter > 0 && remainingAfter < 3) {
+        if (slice.length + remainingAfter <= 9) {
+          slice = items.slice(cursor);
+        } else {
+          slice = items.slice(cursor, items.length - 3);
+        }
+      }
+      cursor += slice.length;
       chapters.push({
         month: (idx % 12) + 1,
         label: `Chapter ${ROMAN_NUMERALS[idx] ?? idx + 1}`,
@@ -171,15 +181,12 @@ export function YearlyAlbumBookModal({
   const mergedBookData = useMemo<YearBookResponse | undefined>(() => {
     if (!bookData) return undefined;
     if (isCustom || bookData.chapters.length <= 1) return bookData;
-    // Combine sparse chapters (< 4 photos) with their neighbor and keep 5 photos so every spread uses the PNG-1 5-photo layout
+    // Combine sparse chapters (< 3 photos) with their neighbor up to 9 photos so no spread has only 1-2 photos
     const merged: YearBookChapter[] = [];
     for (const ch of bookData.chapters) {
       const prev = merged[merged.length - 1];
-      if (prev && (prev.items.length < 4 || ch.items.length < 4)) {
-        const combined =
-          ch.items.length < 4
-            ? [...ch.items, ...prev.items].slice(0, 5)
-            : [...prev.items, ...ch.items].slice(0, 5);
+      if (prev && (prev.items.length < 3 || ch.items.length < 3)) {
+        const combined = [...prev.items, ...ch.items].slice(0, 9);
         merged[merged.length - 1] = {
           ...prev,
           label: prev.label.includes(ch.label) ? prev.label : `${prev.label} & ${ch.label}`,
@@ -320,7 +327,7 @@ export function YearlyAlbumBookModal({
     [spreads[spreadIndex + 1], spreads[spreadIndex + 2]].forEach((nextSpread) => {
       if (nextSpread?.kind === 'chapter') {
         const ch = mergedBookData.chapters[nextSpread.chapterIndex];
-        ch?.items.slice(0, 5).forEach((item) => {
+        ch?.items.slice(0, 9).forEach((item) => {
           const img = new Image();
           img.src = `/api/media/${item.id}/thumbnail`;
         });
