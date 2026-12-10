@@ -106,7 +106,7 @@ export function YearlyAlbumBookModal({
       return;
     }
     setIsClosing(true);
-    window.setTimeout(() => onClose(), 340);
+    window.setTimeout(() => onClose(), 580);
   }, [reducedMotion, onClose]);
 
   const flyOffset = useMemo(() => {
@@ -460,7 +460,7 @@ export function YearlyAlbumBookModal({
       aria-label={bookTitle}
       initial={reducedMotion ? false : { opacity: 0 }}
       animate={{ opacity: isClosing ? 0 : 1 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
+      transition={{ duration: 0.52, ease: 'easeOut' }}
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -598,7 +598,7 @@ export function YearlyAlbumBookModal({
                 }
           }
           transition={{
-            duration: isClosing ? 0.34 : 0.44,
+            duration: isClosing ? 0.56 : 0.72,
             ease: [0.22, 1, 0.36, 1],
           }}
           style={{ perspective: '2200px', transformStyle: 'preserve-3d' }}
