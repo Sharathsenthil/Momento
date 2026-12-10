@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDrag } from '@use-gesture/react';
@@ -289,12 +290,16 @@ export function YearlyAlbumBookModal({
     };
   }, [availableYears, album]);
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={bookTitle}
-      className="fixed inset-0 z-50 flex flex-col bg-zinc-950/95 backdrop-blur-md text-white overflow-hidden"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+      className="fixed inset-0 z-[60] flex h-[100dvh] w-screen flex-col bg-zinc-950/95 backdrop-blur-md text-white overflow-hidden"
     >
       {/* Floating Candlelight Bokeh */}
       {!reducedMotion &&
@@ -694,4 +699,6 @@ export function YearlyAlbumBookModal({
       />
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

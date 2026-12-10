@@ -477,7 +477,7 @@ export function YearBookPhotoSpread({
   };
 
   return (
-    <div className="relative grid h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6] overflow-hidden">
+    <div className="relative grid md:h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6] md:overflow-hidden">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-2.5 sm:inset-3.5 border border-[#bfa882]/45 dark:border-[#63513d]/45 rounded-lg"
@@ -488,7 +488,7 @@ export function YearBookPhotoSpread({
         onClick={onPrevPage}
         title={onPrevPage ? 'Click left page for previous spread' : undefined}
         className={cn(
-          'relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden',
+          'relative flex flex-col justify-between p-4 sm:p-6 min-h-[420px] md:min-h-0 overflow-hidden',
           onPrevPage && 'cursor-pointer',
         )}
       >
@@ -519,7 +519,7 @@ export function YearBookPhotoSpread({
         onClick={onNextPage}
         title={onNextPage ? 'Click right page for next spread' : undefined}
         className={cn(
-          'relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden',
+          'relative flex flex-col justify-between p-4 sm:p-6 min-h-[420px] md:min-h-0 overflow-hidden',
           onNextPage && 'cursor-pointer',
         )}
       >
