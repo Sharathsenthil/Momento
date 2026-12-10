@@ -793,7 +793,7 @@ router.get('/year-book', async (req, res, next) => {
         : Promise.resolve(0),
       Promise.all(
         Array.from({ length: 12 }, (_, i) =>
-          MediaFile.aggregate([
+          MediaFile.aggregate<{ _id: number; count: number; docIds: mongoose.Types.ObjectId[] }>([
             {
               $match: {
                 ...baseFilter,
@@ -804,12 +804,12 @@ router.get('/year-book', async (req, res, next) => {
                 },
               },
             },
-            // Guarantee equal representation for every active day (1..31) regardless of burst counts
+            { $sort: { captureDate: 1 } },
             {
               $group: {
                 _id: { $dayOfMonth: '$captureDate' },
-                firstDoc: { $first: '$$ROOT' },
-                lastDoc: { $last: '$$ROOT' },
+                count: { $sum: 1 },
+                docIds: { $push: '$_id' },
               },
             },
           ]),
@@ -817,45 +817,106 @@ router.get('/year-book', async (req, res, next) => {
       ),
     ]);
 
-    const pickDiverseMonthPhotos = (
-      dayGroups: { _id: number; firstDoc: any; lastDoc: any }[],
+    // Weighted proportional selection: busy days (e.g. birthdays/trips with 20 photos) get 2-3+ photos,
+    // medium days get 1-2, and 1-photo days get at most 1.
+    const pickWeightedMonthIds = (
+      dayGroups: { _id: number; count: number; docIds: mongoose.Types.ObjectId[] }[],
       target = 13,
-    ) => {
+    ): mongoose.Types.ObjectId[] => {
       if (dayGroups.length === 0) return [];
-      const shuffledDays = [...dayGroups].sort(() => Math.random() - 0.5);
-      const picked: any[] = [];
-      const seenIds = new Set<string>();
+      const totalAvailable = dayGroups.reduce((s, g) => s + g.docIds.length, 0);
+      if (totalAvailable <= target) {
+        return dayGroups.flatMap((g) => g.docIds);
+      }
 
-      // Pass 1: pick 1 random photo (first or last of that day) from each distinct day
-      for (const g of shuffledDays) {
-        if (picked.length >= target) break;
-        const candidate = Math.random() < 0.5 ? g.firstDoc : g.lastDoc;
-        const id = String(candidate._id);
-        if (!seenIds.has(id)) {
-          seenIds.add(id);
-          picked.push(candidate);
+      // If more distinct days than target, pick `target` days using weighted random sampling (weight = sqrt/linear count)
+      let chosen = [...dayGroups];
+      if (chosen.length > target) {
+        const pool = [...dayGroups];
+        chosen = [];
+        while (chosen.length < target && pool.length > 0) {
+          const totalW = pool.reduce((s, g) => s + Math.max(1, g.count), 0);
+          let r = Math.random() * totalW;
+          let pickIdx = pool.length - 1;
+          for (let i = 0; i < pool.length; i++) {
+            r -= Math.max(1, pool[i].count);
+            if (r <= 0) {
+              pickIdx = i;
+              break;
+            }
+          }
+          chosen.push(pool.splice(pickIdx, 1)[0]);
         }
       }
 
-      // Pass 2 (only if month has fewer than `target` distinct days): add second photo from those days
-      if (picked.length < target) {
-        for (const g of shuffledDays) {
-          if (picked.length >= target) break;
-          for (const candidate of [g.firstDoc, g.lastDoc]) {
-            const id = String(candidate._id);
-            if (!seenIds.has(id)) {
-              seenIds.add(id);
-              picked.push(candidate);
-              if (picked.length >= target) break;
+      // Allocate slots proportionally to each chosen day's photo count (at least 1 per chosen day)
+      const alloc = new Map<number, number>(chosen.map((g) => [g._id, 1]));
+      let remainingSlots = Math.max(0, target - chosen.length);
+      const totalChosenCount = chosen.reduce((s, g) => s + g.count, 0) || 1;
+
+      if (remainingSlots > 0) {
+        // Largest-remainder / proportional distribution for extra slots
+        const extras = chosen.map((g) => {
+          const ideal = (g.count / totalChosenCount) * target;
+          const extra = Math.max(0, ideal - 1);
+          return { id: g._id, floor: Math.floor(extra), rem: extra - Math.floor(extra), maxExtra: g.docIds.length - 1 };
+        });
+        for (const e of extras) {
+          const add = Math.min(remainingSlots, e.floor, e.maxExtra);
+          alloc.set(e.id, (alloc.get(e.id) || 1) + add);
+          remainingSlots -= add;
+        }
+        if (remainingSlots > 0) {
+          extras.sort((a, b) => b.rem - a.rem);
+          let safety = 0;
+          while (remainingSlots > 0 && safety < 50) {
+            safety++;
+            let progressed = false;
+            for (const e of extras) {
+              if (remainingSlots <= 0) break;
+              const cur = alloc.get(e.id) || 1;
+              const maxAllowed = e.maxExtra + 1;
+              if (cur < maxAllowed) {
+                alloc.set(e.id, cur + 1);
+                remainingSlots--;
+                progressed = true;
+              }
             }
+            if (!progressed) break;
           }
         }
       }
 
-      return picked.sort(
-        (a, b) => new Date(a.captureDate).getTime() - new Date(b.captureDate).getTime(),
-      );
+      // Pick evenly spaced random photos within each chosen day's docIds
+      const pickedIds: mongoose.Types.ObjectId[] = [];
+      for (const g of chosen) {
+        const k = alloc.get(g._id) || 1;
+        const n = g.docIds.length;
+        if (k >= n) {
+          pickedIds.push(...g.docIds);
+        } else {
+          const step = n / k;
+          for (let j = 0; j < k; j++) {
+            const start = Math.floor(j * step);
+            const end = Math.max(start + 1, Math.floor((j + 1) * step));
+            const randIdx = start + Math.floor(Math.random() * (end - start));
+            pickedIds.push(g.docIds[Math.min(n - 1, randIdx)]);
+          }
+        }
+      }
+      return pickedIds;
     };
+
+    const monthIdsList = perMonthDocs.map((groups) => pickWeightedMonthIds(groups, 13));
+    const allPickedIds = monthIdsList.flat();
+    const fetchedDocs =
+      allPickedIds.length > 0
+        ? await MediaFile.find({ _id: { $in: allPickedIds } })
+            .select(MEDIA_LIST_PROJECTION)
+            .sort({ captureDate: 1, _id: 1 })
+            .lean()
+        : [];
+    const docById = new Map(fetchedDocs.map((d) => [String(d._id), d]));
 
     const facet = aggResult[0] ?? {};
     const totals = facet.totals?.[0] ?? { totalCount: 0, imageCount: 0, videoCount: 0 };
@@ -868,15 +929,19 @@ router.get('/year-book', async (req, res, next) => {
     }));
     const monthsActive = monthlyCounts.filter((m) => m.count > 0).length;
 
-    const chapters = perMonthDocs
-      .map((docs, idx) => ({
-        month: idx + 1,
-        label: MEMORY_MONTH_NAMES[idx],
-        totalInMonth: monthCountMap.get(idx + 1) ?? docs.length,
-        items: pickDiverseMonthPhotos(docs, 13).map((doc) =>
-          serializeMedia(doc, favoriteSet, folderNameMap),
-        ),
-      }))
+    const chapters = monthIdsList
+      .map((ids, idx) => {
+        const docs = ids
+          .map((id) => docById.get(String(id)))
+          .filter((d): d is NonNullable<typeof d> => Boolean(d))
+          .sort((a, b) => new Date(a.captureDate).getTime() - new Date(b.captureDate).getTime());
+        return {
+          month: idx + 1,
+          label: MEMORY_MONTH_NAMES[idx],
+          totalInMonth: monthCountMap.get(idx + 1) ?? docs.length,
+          items: docs.map((doc) => serializeMedia(doc, favoriteSet, folderNameMap)),
+        };
+      })
       .filter((ch) => ch.items.length > 0);
 
     res.json({
