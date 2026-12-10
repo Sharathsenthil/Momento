@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, useReducedMotion } from 'motion/react';
 import { BookOpen, FolderOpen, Loader2, Plus, Settings2, Trash2 } from 'lucide-react';
@@ -36,6 +36,7 @@ interface AlbumCard {
 }
 
 export function AlbumsPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { activeSpaceId, activeSpace } = useSpace();
   const reducedMotion = useReducedMotion();
@@ -208,13 +209,18 @@ export function AlbumsPage() {
 
                 {/* Subtle top-right quick actions on hover */}
                 <div className="absolute top-2 right-2 z-20 flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                  <Link
-                    to={`/albums/${album.id}`}
+                  <button
+                    type="button"
                     title="Manage album photos"
+                    aria-label={`Manage ${album.title} photos`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(`/albums/${album.id}`);
+                    }}
                     className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 backdrop-blur-sm"
                   >
                     <Settings2 className="h-3.5 w-3.5" />
-                  </Link>
+                  </button>
                   <button
                     type="button"
                     aria-label={`Delete ${album.title}`}

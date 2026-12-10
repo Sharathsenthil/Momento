@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDrag } from '@use-gesture/react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -62,6 +62,7 @@ export function YearlyAlbumBookModal({
   onSelectYear?: (year: YearAlbumSummary) => void;
   onClose: () => void;
 }) {
+  const navigate = useNavigate();
   const { activeSpaceId } = useSpace();
   const queryClient = useQueryClient();
   const reducedMotion = useReducedMotion();
@@ -130,7 +131,10 @@ export function YearlyAlbumBookModal({
     const items = customAlbumQuery.data.items;
     const chapters: YearBookChapter[] = [];
     for (let i = 0; i < items.length; i += 5) {
-      const slice = items.slice(i, i + 5);
+      let slice = items.slice(i, i + 5);
+      if (slice.length < 4 && items.length >= 5) {
+        slice = items.slice(items.length - 5);
+      }
       const idx = chapters.length;
       chapters.push({
         month: (idx % 12) + 1,
@@ -167,16 +171,20 @@ export function YearlyAlbumBookModal({
   const mergedBookData = useMemo<YearBookResponse | undefined>(() => {
     if (!bookData) return undefined;
     if (isCustom || bookData.chapters.length <= 1) return bookData;
-    // Combine consecutive sparse chapters (< 4 photos) so no spread feels empty with only 2 photos
+    // Combine sparse chapters (< 4 photos) with their neighbor and keep 5 photos so every spread uses the PNG-1 5-photo layout
     const merged: YearBookChapter[] = [];
     for (const ch of bookData.chapters) {
       const prev = merged[merged.length - 1];
-      if (prev && (prev.items.length < 4 || ch.items.length < 4) && prev.items.length + ch.items.length <= 6) {
+      if (prev && (prev.items.length < 4 || ch.items.length < 4)) {
+        const combined =
+          ch.items.length < 4
+            ? [...ch.items, ...prev.items].slice(0, 5)
+            : [...prev.items, ...ch.items].slice(0, 5);
         merged[merged.length - 1] = {
           ...prev,
-          label: `${prev.label} & ${ch.label}`,
+          label: prev.label.includes(ch.label) ? prev.label : `${prev.label} & ${ch.label}`,
           totalInMonth: prev.totalInMonth + ch.totalInMonth,
-          items: [...prev.items, ...ch.items],
+          items: combined,
         };
       } else {
         merged.push({ ...ch });
@@ -423,15 +431,19 @@ export function YearlyAlbumBookModal({
           )}
           {customAlbum && (
             <Button
-              asChild
+              type="button"
               size="sm"
               variant="secondary"
-              className="hidden sm:inline-flex rounded-full bg-white/15 text-white hover:bg-white/25 border-0"
+              onClick={() => {
+                const targetId = customAlbum.id;
+                onClose();
+                navigate(`/albums/${targetId}`);
+              }}
+              className="inline-flex rounded-full bg-white/15 text-white hover:bg-white/25 border-0"
+              aria-label="Manage Photos"
             >
-              <Link to={`/albums/${customAlbum.id}`} onClick={onClose}>
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>Manage Photos</span>
-              </Link>
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Manage Photos</span>
             </Button>
           )}
           <button
@@ -641,11 +653,17 @@ export function YearlyAlbumBookModal({
                     {isCustom ? 'Back to Cover' : 'Back to Prologue'}
                   </Button>
                   {customAlbum && (
-                    <Button asChild className="rounded-full bg-amber-100 text-zinc-950 hover:bg-white">
-                      <Link to={`/albums/${customAlbum.id}`} onClick={onClose}>
-                        <ExternalLink className="h-4 w-4" />
-                        <span>Manage Album Photos</span>
-                      </Link>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        const targetId = customAlbum.id;
+                        onClose();
+                        navigate(`/albums/${targetId}`);
+                      }}
+                      className="rounded-full bg-amber-100 text-zinc-950 hover:bg-white"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                      <span>Manage Album Photos</span>
                     </Button>
                   )}
                 </div>
