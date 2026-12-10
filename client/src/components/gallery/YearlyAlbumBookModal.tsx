@@ -106,7 +106,7 @@ export function YearlyAlbumBookModal({
       return;
     }
     setIsClosing(true);
-    window.setTimeout(() => onClose(), 580);
+    window.setTimeout(() => onClose(), 860);
   }, [reducedMotion, onClose]);
 
   const flyOffset = useMemo(() => {
@@ -473,7 +473,7 @@ export function YearlyAlbumBookModal({
       aria-label={bookTitle}
       initial={reducedMotion ? false : { opacity: 0 }}
       animate={{ opacity: isClosing ? 0 : 1 }}
-      transition={{ duration: 0.52, ease: 'easeOut' }}
+      transition={{ duration: isClosing ? 0.75 : 0.7, ease: 'easeInOut' }}
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -589,7 +589,7 @@ export function YearlyAlbumBookModal({
                   x: flyOffset.x,
                   y: flyOffset.y,
                   scale: flyOffset.scale,
-                  opacity: 0.35,
+                  opacity: 0.85,
                 }
           }
           animate={
@@ -598,7 +598,7 @@ export function YearlyAlbumBookModal({
                   x: flyOffset.x,
                   y: flyOffset.y,
                   scale: flyOffset.scale,
-                  opacity: 0,
+                  opacity: [1, 1, 0],
                 }
               : {
                   x: 0,
@@ -608,7 +608,8 @@ export function YearlyAlbumBookModal({
                 }
           }
           transition={{
-            duration: isClosing ? 0.56 : 0.72,
+            duration: isClosing ? 0.85 : 0.95,
+            times: isClosing ? [0, 0.82, 1] : undefined,
             ease: [0.22, 1, 0.36, 1],
           }}
           className={cn(
