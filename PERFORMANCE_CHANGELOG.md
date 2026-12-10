@@ -182,3 +182,8 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 - New `components/gallery/bookPrefetch.ts`: resting the pointer on (250 ms), focusing or pressing a book on the Memories shelf or Albums bookshelf prefetches its book data (same query keys/staleTime as `YearlyAlbumBookModal`) and the modal chunk, so "Open Book" is usually enabled immediately.
 - `AppShell` idle preload now also warms Album Detail, Connected Accounts and Settings.
 - **Not verified in a browser.**
+
+## Book animation polish (`YearlyAlbumBookModal.tsx`)
+- Pop-out from the shelf uses a spring (slight overshoot + settle); fly-back keeps the timed ease.
+- Turning page bends (skewY/scaleX keyframes), front/back faces darken and brighten as the page lifts and lands, and a shadow is cast onto the page being covered. All transform/opacity only (compositor-friendly), no extra DOM beyond three small overlays during a turn.
+- **Not verified in a browser.**

@@ -599,11 +599,17 @@ export function YearlyAlbumBookModal({
                   opacity: 1,
                 }
           }
-          transition={{
-            duration: isClosing ? 0.85 : 0.95,
-            times: isClosing ? [0, 0.82, 1] : undefined,
-            ease: [0.22, 1, 0.36, 1],
-          }}
+          transition={
+            isClosing
+              ? { duration: 0.85, times: [0, 0.82, 1], ease: [0.22, 1, 0.36, 1] }
+              : {
+                  // Springy pop-out: slight overshoot, then a gentle settle
+                  x: { type: 'spring', stiffness: 95, damping: 15, mass: 0.9 },
+                  y: { type: 'spring', stiffness: 95, damping: 15, mass: 0.9 },
+                  scale: { type: 'spring', stiffness: 110, damping: 14, mass: 0.9 },
+                  opacity: { duration: 0.35 },
+                }
+          }
           className={cn(
             'relative w-full h-full flex items-center justify-center',
             currentSpread.kind === 'cover' || currentSpread.kind === 'back' ? 'max-w-xl' : 'max-w-[1600px]',
@@ -832,14 +838,42 @@ export function YearlyAlbumBookModal({
             )}
           </motion.div>
 
+          {/* Shadow cast by the turning page onto the page it covers, fading in then out */}
+          {isTwoPageTurn && turnState && (
+            <motion.div
+              key={`shadow-${turnState.id}`}
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: [0, 1, 0] }}
+              transition={{ duration: 1.05, ease: 'easeInOut' }}
+              className={cn(
+                'pointer-events-none hidden md:block absolute inset-y-[6px] w-[calc(50%-6px)] z-30',
+                turnState.dir > 0
+                  ? 'left-1/2 bg-gradient-to-r from-black/35 via-black/10 to-transparent'
+                  : 'right-1/2 bg-gradient-to-l from-black/35 via-black/10 to-transparent',
+              )}
+            />
+          )}
+
           {/* Real 2-Sided 3D Turning Page Leaf (elevated on Z-axis so it never clips into base!) */}
           {isTwoPageTurn && turnState && fromSpread && toSpread && (
             <motion.div
               key={turnState.id}
               aria-hidden="true"
               initial={{ rotateY: 0, z: 24 }}
-              animate={{ rotateY: turnState.dir > 0 ? -180 : 180, z: 24 }}
-              transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
+              animate={{
+                rotateY: turnState.dir > 0 ? -180 : 180,
+                z: 24,
+                // paper bends mid-turn instead of staying rigid
+                skewY: [0, turnState.dir > 0 ? -2.5 : 2.5, 0],
+                scaleX: [1, 1.015, 1],
+              }}
+              transition={{
+                rotateY: { duration: 1.05, ease: [0.22, 1, 0.36, 1] },
+                z: { duration: 0 },
+                skewY: { duration: 1.05, ease: 'easeInOut' },
+                scaleX: { duration: 1.05, ease: 'easeInOut' },
+              }}
               onAnimationComplete={() =>
                 setTurnState((cur) => (cur?.id === turnState.id ? null : cur))
               }
@@ -862,6 +896,13 @@ export function YearlyAlbumBookModal({
               >
                 {renderBookPageHalf(fromSpread, turnState.dir > 0 ? 'right' : 'left', false)}
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/20 via-transparent to-black/10" />
+                <motion.div
+                  aria-hidden="true"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: [0, 0.5, 0.75] }}
+                  transition={{ duration: 0.55, ease: 'easeIn' }}
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/45 via-black/10 to-transparent"
+                />
               </div>
 
               {/* Back of turning leaf */}
@@ -874,6 +915,13 @@ export function YearlyAlbumBookModal({
               >
                 {renderBookPageHalf(toSpread, turnState.dir > 0 ? 'left' : 'right', false)}
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-black/20 via-transparent to-black/10" />
+                <motion.div
+                  aria-hidden="true"
+                  initial={{ opacity: 0.75 }}
+                  animate={{ opacity: 0 }}
+                  transition={{ delay: 0.45, duration: 0.6, ease: 'easeOut' }}
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-l from-black/45 via-black/10 to-transparent"
+                />
               </div>
             </motion.div>
           )}
