@@ -137,7 +137,7 @@ router.get('/', async (req, res, next) => {
           name: s.name,
           description: s.description,
           ownerId: String(s.ownerId),
-          ownerTheme: ownerUser?.preferences?.theme || 'system',
+          ownerTheme: ownerUser?.preferences?.theme || 'love',
           myRole: me?.role || 'viewer',
           sharedFolderCount: spFolders.length,
           sharedFolders: spFolders,

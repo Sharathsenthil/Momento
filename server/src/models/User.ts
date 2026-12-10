@@ -80,7 +80,7 @@ const userSchema = new Schema<IUser>(
     },
     googleSubjectId: { type: String, sparse: true, index: true },
     preferences: {
-      theme: { type: String, enum: ['light', 'dark', 'system', 'love'], default: 'system' },
+      theme: { type: String, enum: ['light', 'dark', 'system', 'love'], default: 'love' },
       sortOrder: { type: String, enum: ['desc', 'asc'], default: 'desc' },
     },
     syncSettings: {

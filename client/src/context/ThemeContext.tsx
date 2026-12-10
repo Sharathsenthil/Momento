@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { LoveThemeAtmosphere } from '@/components/layout/LoveThemeAtmosphere';
 import { apiFetch } from '@/lib/api';
 import type { ThemePreference } from '@/types';
 
@@ -28,7 +29,7 @@ function isValidTheme(val: unknown): val is ThemePreference {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemePreference>(() => {
     const stored = localStorage.getItem('drivelens_theme');
-    return isValidTheme(stored) ? stored : 'system';
+    return isValidTheme(stored) ? stored : 'love';
   });
 
   const [overrideTheme, setOverrideTheme] = useState<ThemePreference | null>(null);
@@ -83,6 +84,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
+      <LoveThemeAtmosphere active={resolvedTheme === 'love'} />
     </ThemeContext.Provider>
   );
 }

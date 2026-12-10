@@ -327,7 +327,9 @@ export function TimelineGallery({
     const key = month ? `ym-${year}-${month}` : `y-${year}`;
     const idx = anchorIndexMap.get(key);
     if (idx !== undefined) {
-      virtualizer.scrollToIndex(idx, { align: 'start', behavior: 'smooth' });
+      requestAnimationFrame(() => {
+        virtualizer.scrollToIndex(idx, { align: 'start' });
+      });
       onStartJump?.(0, undefined);
     } else if (onStartJump) {
       onStartJump(year, month);
@@ -342,7 +344,9 @@ export function TimelineGallery({
       : `y-${pendingJump.year}`;
     const idx = anchorIndexMap.get(key);
     if (idx !== undefined) {
-      virtualizer.scrollToIndex(idx, { align: 'start', behavior: 'smooth' });
+      requestAnimationFrame(() => {
+        virtualizer.scrollToIndex(idx, { align: 'start' });
+      });
       onStartJump?.(0, undefined);
     }
   }, [pendingJump, anchorIndexMap, virtualizer, onStartJump]);
@@ -353,16 +357,26 @@ export function TimelineGallery({
       {timelineNav && timelineNav.length > 0 && (
         <div className="xl:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
           <span className="text-xs font-medium text-muted-foreground shrink-0 mr-1">Year:</span>
-          {timelineNav.map((yr) => (
-            <button
-              key={yr.year}
-              type="button"
-              onClick={() => scrollToMonthOrFetch(yr.year)}
-              className="shrink-0 rounded-full border bg-card px-3 py-1 text-xs font-medium hover:bg-accent transition-colors"
-            >
-              {yr.year} <span className="text-muted-foreground">({yr.total})</span>
-            </button>
-          ))}
+          {timelineNav.map((yr) => {
+            const isJumping = pendingJump?.year === yr.year;
+            return (
+              <button
+                key={yr.year}
+                type="button"
+                onClick={() => scrollToMonthOrFetch(yr.year)}
+                className={cn(
+                  'shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  isJumping
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'bg-card hover:bg-accent',
+                )}
+              >
+                {isJumping && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
+                <span>{yr.year}</span>
+                <span className="text-muted-foreground">({yr.total})</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
