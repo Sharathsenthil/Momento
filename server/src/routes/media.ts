@@ -747,7 +747,7 @@ router.get('/year-book', async (req, res, next) => {
       captureDate: { $gte: yearStart, $lt: yearEnd },
     };
 
-    const [aggResult, favoriteCount, perMonthDocs] = await Promise.all([
+    const [aggResult, favoriteCount] = await Promise.all([
       MediaFile.aggregate([
         { $match: yearMatch },
         {
@@ -778,6 +778,20 @@ router.get('/year-book', async (req, res, next) => {
               { $sort: { count: -1 } },
               { $limit: 5 },
             ],
+            byMonthDay: [
+              { $match: { mediaType: 'image' } },
+              { $sort: { captureDate: 1 } },
+              {
+                $group: {
+                  _id: {
+                    month: { $month: '$captureDate' },
+                    day: { $dayOfMonth: '$captureDate' },
+                  },
+                  count: { $sum: 1 },
+                  docIds: { $push: '$_id' },
+                },
+              },
+            ],
           },
         },
       ]),
@@ -791,31 +805,20 @@ router.get('/year-book', async (req, res, next) => {
             },
           })
         : Promise.resolve(0),
-      Promise.all(
-        Array.from({ length: 12 }, (_, i) =>
-          MediaFile.aggregate<{ _id: number; count: number; docIds: mongoose.Types.ObjectId[] }>([
-            {
-              $match: {
-                ...baseFilter,
-                mediaType: 'image',
-                captureDate: {
-                  $gte: new Date(Date.UTC(year, i, 1)),
-                  $lt: new Date(Date.UTC(year, i + 1, 1)),
-                },
-              },
-            },
-            { $sort: { captureDate: 1 } },
-            {
-              $group: {
-                _id: { $dayOfMonth: '$captureDate' },
-                count: { $sum: 1 },
-                docIds: { $push: '$_id' },
-              },
-            },
-          ]),
-        ),
-      ),
     ]);
+
+    const dayGroupsByMonth: { _id: number; count: number; docIds: mongoose.Types.ObjectId[] }[][] =
+      Array.from({ length: 12 }, () => []);
+    for (const row of (aggResult[0]?.byMonthDay ?? []) as {
+      _id: { month: number; day: number };
+      count: number;
+      docIds: mongoose.Types.ObjectId[];
+    }[]) {
+      const mIdx = row._id.month - 1;
+      if (mIdx >= 0 && mIdx < 12) {
+        dayGroupsByMonth[mIdx].push({ _id: row._id.day, count: row.count, docIds: row.docIds });
+      }
+    }
 
     // Weighted proportional selection: busy days (e.g. birthdays/trips with 20 photos) get 2-3+ photos,
     // medium days get 1-2, and 1-photo days get at most 1.
@@ -907,7 +910,7 @@ router.get('/year-book', async (req, res, next) => {
       return pickedIds;
     };
 
-    const monthIdsList = perMonthDocs.map((groups) => pickWeightedMonthIds(groups, 13));
+    const monthIdsList = dayGroupsByMonth.map((groups) => pickWeightedMonthIds(groups, 13));
     const allPickedIds = monthIdsList.flat();
     const fetchedDocs =
       allPickedIds.length > 0
