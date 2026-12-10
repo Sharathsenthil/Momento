@@ -793,18 +793,19 @@ router.get('/year-book', async (req, res, next) => {
         : Promise.resolve(0),
       Promise.all(
         Array.from({ length: 12 }, (_, i) =>
-          MediaFile.find({
-            ...baseFilter,
-            mediaType: 'image',
-            captureDate: {
-              $gte: new Date(Date.UTC(year, i, 1)),
-              $lt: new Date(Date.UTC(year, i + 1, 1)),
+          MediaFile.aggregate([
+            {
+              $match: {
+                ...baseFilter,
+                mediaType: 'image',
+                captureDate: {
+                  $gte: new Date(Date.UTC(year, i, 1)),
+                  $lt: new Date(Date.UTC(year, i + 1, 1)),
+                },
+              },
             },
-          })
-            .select(MEDIA_LIST_PROJECTION)
-            .sort({ captureDate: 1, _id: 1 })
-            .limit(30)
-            .lean(),
+            { $sample: { size: 45 } },
+          ]),
         ),
       ),
     ]);
@@ -838,13 +839,13 @@ router.get('/year-book', async (req, res, next) => {
       const pickedIds = new Set<string>();
       const days = Array.from(byDay.values());
       if (days.length >= target) {
-        for (let i = 0; i < target; i++) {
-          const dayBucket = days[Math.floor((i * days.length) / target)];
-          const candidate = dayBucket[Math.floor(dayBucket.length / 2)];
+        // Shuffle distinct days randomly, pick 1 per random day, then sort ascending by captureDate
+        const shuffledDays = [...days].sort(() => Math.random() - 0.5).slice(0, target);
+        for (const dayBucket of shuffledDays) {
+          const candidate = dayBucket[Math.floor(Math.random() * dayBucket.length)];
           picked.push(candidate);
-          pickedIds.add(String(candidate._id));
         }
-        return picked;
+        return picked.sort((a, b) => new Date(a.captureDate).getTime() - new Date(b.captureDate).getTime());
       }
 
       // Fewer than `target` distinct days: take 1 per day first, then space out remaining by time

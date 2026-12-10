@@ -133,7 +133,9 @@ export function YearlyAlbumBookModal({
   const bookData = useMemo<YearBookResponse | undefined>(() => {
     if (!isCustom) return yearBookQuery.data;
     if (!customAlbumQuery.data) return undefined;
-    const items = customAlbumQuery.data.items;
+    const items = [...customAlbumQuery.data.items].sort(
+      (a, b) => new Date(a.captureDate).getTime() - new Date(b.captureDate).getTime(),
+    );
     const chapters: YearBookChapter[] = [];
     const chunkSizes = [10, 11, 8, 13, 9, 12];
     let cursor = 0;
