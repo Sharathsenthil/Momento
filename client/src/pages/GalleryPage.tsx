@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,16 +22,7 @@ import {
   type SearchFilters,
 } from '@/components/gallery/SearchFilterBar';
 import { TimelineGallery, type TimelineNavYear } from '@/components/gallery/TimelineGallery';
-import { YearlyAlbumsShelf } from '@/components/gallery/YearlyAlbumsShelf';
-import type { YearAlbumSummary } from '@/components/gallery/yearBookTypes';
-import type { MemoriesResponse } from '@/components/memories/types';
 import { MediaViewerModal } from '@/components/viewer/MediaViewerModal';
-
-const YearlyAlbumBookModal = lazy(() =>
-  import('@/components/gallery/YearlyAlbumBookModal').then((m) => ({
-    default: m.YearlyAlbumBookModal,
-  })),
-);
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -71,7 +62,6 @@ export function GalleryPage({
     favoritesOnly: view === 'favorites',
   }));
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [activeYearBook, setActiveYearBook] = useState<YearAlbumSummary | null>(null);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [pendingJump, setPendingJump] = useState<{ year: number; month?: number } | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -218,36 +208,6 @@ export function GalleryPage({
       setErrorBanner(err instanceof ApiError ? err.message : 'Failed to update favorite status.');
     },
   });
-
-  const showYearlyShelf = view === 'timeline' && !isSearchActive;
-
-  const yearlyMemoriesQuery = useQuery({
-    queryKey: ['memories', activeSpaceId],
-    enabled: showYearlyShelf,
-    placeholderData: keepPreviousData,
-    staleTime: 5 * 60_000,
-    queryFn: () => {
-      const now = new Date();
-      const params = new URLSearchParams({
-        month: String(now.getMonth() + 1),
-        day: String(now.getDate()),
-      });
-      if (activeSpaceId) params.set('spaceId', activeSpaceId);
-      return apiFetch<MemoriesResponse>(`/api/media/memories?${params.toString()}`);
-    },
-  });
-
-  const yearAlbums = useMemo<YearAlbumSummary[]>(() => {
-    const list = yearlyMemoriesQuery.data?.memories ?? [];
-    return list
-      .filter((m) => m.kind === 'year')
-      .map((m) => ({
-        year: m.year,
-        count: m.count,
-        coverId: m.coverId,
-        previewIds: m.previewIds,
-      }));
-  }, [yearlyMemoriesQuery.data?.memories]);
 
   const albumsQuery = useQuery({
     queryKey: ['albums', activeSpaceId],
@@ -804,41 +764,20 @@ export function GalleryPage({
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-4">
-          {showYearlyShelf && (
-            <YearlyAlbumsShelf
-              years={yearAlbums}
-              isLoading={yearlyMemoriesQuery.isLoading && yearAlbums.length === 0}
-              onOpenYear={setActiveYearBook}
-            />
-          )}
-          <TimelineGallery
-            items={allItems}
-            timelineNav={timelineNav}
-            hasMore={mediaQuery.hasNextPage}
-            isFetchingMore={mediaQuery.isFetchingNextPage}
-            selectionMode={selectionMode}
-            selectedIds={selectedIds}
-            onLoadMore={handleLoadMore}
-            onSelectMedia={handleSelectMedia}
-            onToggleSelect={toggleSelectItem}
-            onToggleDaySelect={toggleDayItems}
-            pendingJump={pendingJump}
-            onStartJump={handleStartJump}
-          />
-        </div>
-      )}
-
-      {activeYearBook && (
-        <Suspense fallback={null}>
-          <YearlyAlbumBookModal
-            album={activeYearBook}
-            availableYears={yearAlbums}
-            onSelectYear={setActiveYearBook}
-            onJumpToTimelineYear={(year) => handleStartJump(year)}
-            onClose={() => setActiveYearBook(null)}
-          />
-        </Suspense>
+        <TimelineGallery
+          items={allItems}
+          timelineNav={timelineNav}
+          hasMore={mediaQuery.hasNextPage}
+          isFetchingMore={mediaQuery.isFetchingNextPage}
+          selectionMode={selectionMode}
+          selectedIds={selectedIds}
+          onLoadMore={handleLoadMore}
+          onSelectMedia={handleSelectMedia}
+          onToggleSelect={toggleSelectItem}
+          onToggleDaySelect={toggleDayItems}
+          pendingJump={pendingJump}
+          onStartJump={handleStartJump}
+        />
       )}
 
       <MediaViewerModal

@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Calendar,
   Check,
   ChevronDown,
   ChevronsUpDown,
@@ -51,10 +50,9 @@ const NAV_SECTIONS = [
     title: 'Library',
     items: [
       { to: '/', label: 'Photos', icon: Images, end: true },
-      { to: '/timeline', label: 'Timeline', icon: Calendar },
       { to: '/memories', label: 'Memories', icon: Sparkles },
       { to: '/recent', label: 'Recently Added', icon: Clock },
-      { to: '/favorites', label: 'Favorites', icon: Heart },
+      // Favorites hidden for now; route /favorites remains available if re-enabled
       { to: '/videos', label: 'Videos', icon: Film },
     ],
   },
@@ -78,7 +76,7 @@ const NAV_SECTIONS = [
 
 const MOBILE_TABS = [
   { to: '/', label: 'Photos', icon: Images, end: true },
-  { to: '/timeline', label: 'Timeline', icon: Calendar },
+  { to: '/memories', label: 'Memories', icon: Sparkles },
   { to: '/albums', label: 'Albums', icon: FolderOpen },
   { to: '/locations', label: 'Places', icon: MapPin },
   { to: '/folders', label: 'Folders', icon: Link2 },

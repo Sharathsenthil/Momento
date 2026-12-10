@@ -127,8 +127,8 @@ export default function App() {
               }
             >
               <Route index element={<GalleryPage view="all" title="All Photos" />} />
-              <Route path="timeline" element={<GalleryPage view="timeline" title="Timeline" />} />
               <Route path="memories" element={<MemoriesPage />} />
+              <Route path="timeline" element={<Navigate to="/memories" replace />} />
               <Route
                 path="recent"
                 element={<GalleryPage view="recently-added" title="Recently Added" />}

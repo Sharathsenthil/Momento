@@ -8,6 +8,7 @@ const YearlyAlbumBookModal = lazy(() =>
   })),
 );
 import { MemoriesEmptyState } from '@/components/memories/MemoriesEmptyState';
+import { YearlyAlbumsShelf } from '@/components/gallery/YearlyAlbumsShelf';
 import { MemoriesHeader } from '@/components/memories/MemoriesHeader';
 import { MemoryFilters } from '@/components/memories/MemoryFilters';
 import { MemoryLoadingSkeleton } from '@/components/memories/MemoryLoadingSkeleton';
@@ -186,7 +187,19 @@ export function MemoriesPage() {
           <OnThisDaySection data={data.onThisDay} onOpenPhotos={openViewer} onPlay={playOnThisDay} />
         )}
         {(activeFilter === 'all' || activeFilter === 'years') && (
-          <YearsSection memories={byKind.years} onOpen={openMemory} />
+          <>
+            <YearlyAlbumsShelf
+              years={byKind.years.map((y) => ({
+                year: y.year,
+                count: y.count,
+                coverId: y.coverId,
+                previewIds: y.previewIds,
+              }))}
+              isLoading={memoriesQuery.isLoading}
+              onOpenYear={setActiveYearBook}
+            />
+            <YearsSection memories={byKind.years} onOpen={openMemory} />
+          </>
         )}
         {(activeFilter === 'all' || activeFilter === 'trips') && (
           <TripsSection memories={byKind.trips} onOpen={openMemory} />

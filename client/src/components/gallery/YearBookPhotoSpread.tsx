@@ -21,6 +21,203 @@ const VINTAGE_QUOTES = [
   '“A year remembered not by days, but by the moments that took our breath.”',
 ];
 
+// 12 distinct scrapbook collage templates (left + right page placements)
+interface SlotPlacement {
+  className: string;
+  tilt: number;
+}
+
+interface ScrapbookTemplate {
+  leftSlots: SlotPlacement[];
+  leftQuoteClass: string;
+  rightSlots: SlotPlacement[];
+  rightQuoteClass: string;
+}
+
+const SCRAPBOOK_TEMPLATES: ScrapbookTemplate[] = [
+  // 0: Hero top-left + corner snapshot | Asymmetric trio + top quote
+  {
+    leftSlots: [
+      { className: 'col-span-10 row-span-7 col-start-1 row-start-1', tilt: -1.5 },
+      { className: 'col-span-7 row-span-5 col-start-6 row-start-8', tilt: 2.1 },
+    ],
+    leftQuoteClass: 'col-span-5 row-span-4 col-start-1 row-start-8',
+    rightSlots: [
+      { className: 'col-span-7 row-span-6 col-start-1 row-start-3', tilt: -1.3 },
+      { className: 'col-span-5 row-span-5 col-start-8 row-start-4', tilt: 2.2 },
+      { className: 'col-span-8 row-span-4 col-start-3 row-start-9', tilt: -0.9 },
+    ],
+    rightQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-1',
+  },
+  // 1: Top quote + tall vertical + small inset | Diagonal trio + bottom-left quote
+  {
+    leftSlots: [
+      { className: 'col-span-7 row-span-9 col-start-1 row-start-3', tilt: 1.6 },
+      { className: 'col-span-5 row-span-6 col-start-8 row-start-5', tilt: -2.1 },
+    ],
+    leftQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-1',
+    rightSlots: [
+      { className: 'col-span-6 row-span-6 col-start-1 row-start-1', tilt: 1.5 },
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-2', tilt: -1.8 },
+      { className: 'col-span-6 row-span-6 col-start-7 row-start-7', tilt: 1.2 },
+    ],
+    rightQuoteClass: 'col-span-6 row-span-5 col-start-1 row-start-8',
+  },
+  // 2: Right-aligned hero + bottom-left mini | Wide panoramic + twin prints
+  {
+    leftSlots: [
+      { className: 'col-span-10 row-span-7 col-start-3 row-start-1', tilt: 1.4 },
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-8', tilt: -1.9 },
+    ],
+    leftQuoteClass: 'col-span-6 row-span-4 col-start-7 row-start-8',
+    rightSlots: [
+      { className: 'col-span-11 row-span-5 col-start-1 row-start-1', tilt: -0.8 },
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-8', tilt: 1.9 },
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-8', tilt: -1.5 },
+    ],
+    rightQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-6',
+  },
+  // 3: Bottom-heavy feature + top-right polaroid | Tall right + stacked left
+  {
+    leftSlots: [
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-1', tilt: 2.0 },
+      { className: 'col-span-10 row-span-7 col-start-1 row-start-6', tilt: -1.2 },
+    ],
+    leftQuoteClass: 'col-span-6 row-span-5 col-start-1 row-start-1',
+    rightSlots: [
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-1', tilt: -1.6 },
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-6', tilt: 1.4 },
+      { className: 'col-span-6 row-span-9 col-start-7 row-start-2', tilt: -1.1 },
+    ],
+    rightQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-11',
+  },
+  // 4: Centered dual-stagger | Staircase trio
+  {
+    leftSlots: [
+      { className: 'col-span-8 row-span-5 col-start-1 row-start-1', tilt: -1.7 },
+      { className: 'col-span-8 row-span-5 col-start-5 row-start-6', tilt: 1.8 },
+    ],
+    leftQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-11',
+    rightSlots: [
+      { className: 'col-span-6 row-span-4 col-start-1 row-start-1', tilt: 1.3 },
+      { className: 'col-span-7 row-span-5 col-start-6 row-start-4', tilt: -1.7 },
+      { className: 'col-span-7 row-span-4 col-start-1 row-start-9', tilt: 1.1 },
+    ],
+    rightQuoteClass: 'col-span-5 row-span-4 col-start-8 row-start-9',
+  },
+  // 5: Split vertical + center quote | Top-right feature + bottom-left pair
+  {
+    leftSlots: [
+      { className: 'col-span-6 row-span-9 col-start-1 row-start-1', tilt: -1.3 },
+      { className: 'col-span-6 row-span-9 col-start-7 row-start-2', tilt: 1.5 },
+    ],
+    leftQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-11',
+    rightSlots: [
+      { className: 'col-span-9 row-span-6 col-start-4 row-start-1', tilt: 1.6 },
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-8', tilt: -1.9 },
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-8', tilt: 1.2 },
+    ],
+    rightQuoteClass: 'col-span-3 row-span-5 col-start-1 row-start-2',
+  },
+  // 6: Floating corner mini + wide bottom | 2-up top + wide bottom
+  {
+    leftSlots: [
+      { className: 'col-span-5 row-span-5 col-start-1 row-start-1', tilt: -2.2 },
+      { className: 'col-span-11 row-span-6 col-start-2 row-start-7', tilt: 1.1 },
+    ],
+    leftQuoteClass: 'col-span-7 row-span-5 col-start-6 row-start-1',
+    rightSlots: [
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-1', tilt: -1.4 },
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-1', tilt: 1.7 },
+      { className: 'col-span-10 row-span-5 col-start-2 row-start-8', tilt: -0.8 },
+    ],
+    rightQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-6',
+  },
+  // 7: Mid-quote sandwich | Tall left + two right
+  {
+    leftSlots: [
+      { className: 'col-span-11 row-span-5 col-start-1 row-start-1', tilt: 1.2 },
+      { className: 'col-span-11 row-span-5 col-start-2 row-start-8', tilt: -1.3 },
+    ],
+    leftQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-6',
+    rightSlots: [
+      { className: 'col-span-6 row-span-10 col-start-1 row-start-1', tilt: -1.2 },
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-1', tilt: 1.8 },
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-6', tilt: -1.5 },
+    ],
+    rightQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-11',
+  },
+  // 8: Left-heavy vertical + top-right | Pinwheel quartet-feel
+  {
+    leftSlots: [
+      { className: 'col-span-7 row-span-10 col-start-1 row-start-3', tilt: -1.4 },
+      { className: 'col-span-5 row-span-6 col-start-8 row-start-1', tilt: 2.0 },
+    ],
+    leftQuoteClass: 'col-span-5 row-span-5 col-start-8 row-start-8',
+    rightSlots: [
+      { className: 'col-span-7 row-span-5 col-start-1 row-start-1', tilt: 1.4 },
+      { className: 'col-span-5 row-span-6 col-start-8 row-start-1', tilt: -1.9 },
+      { className: 'col-span-8 row-span-5 col-start-2 row-start-8', tilt: 0.9 },
+    ],
+    rightQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-6',
+  },
+  // 9: Editorial offset | Cornerstone + twin cascade
+  {
+    leftSlots: [
+      { className: 'col-span-9 row-span-6 col-start-2 row-start-1', tilt: 1.3 },
+      { className: 'col-span-8 row-span-4 col-start-4 row-start-9', tilt: -1.7 },
+    ],
+    leftQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-7',
+    rightSlots: [
+      { className: 'col-span-8 row-span-6 col-start-5 row-start-1', tilt: -1.3 },
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-7', tilt: 1.8 },
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-8', tilt: -1.2 },
+    ],
+    rightQuoteClass: 'col-span-4 row-span-5 col-start-1 row-start-1',
+  },
+  // 10: Diagonal twin | Top-wide + bottom-right inset
+  {
+    leftSlots: [
+      { className: 'col-span-7 row-span-6 col-start-1 row-start-1', tilt: -1.8 },
+      { className: 'col-span-7 row-span-6 col-start-6 row-start-7', tilt: 1.6 },
+    ],
+    leftQuoteClass: 'col-span-5 row-span-5 col-start-1 row-start-8',
+    rightSlots: [
+      { className: 'col-span-10 row-span-5 col-start-2 row-start-3', tilt: 1.0 },
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-8', tilt: -1.7 },
+      { className: 'col-span-6 row-span-5 col-start-7 row-start-8', tilt: 1.9 },
+    ],
+    rightQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-1',
+  },
+  // 11: December Finale — Balanced gallery
+  {
+    leftSlots: [
+      { className: 'col-span-10 row-span-6 col-start-2 row-start-3', tilt: -1.1 },
+      { className: 'col-span-7 row-span-4 col-start-1 row-start-9', tilt: 1.8 },
+    ],
+    leftQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-1',
+    rightSlots: [
+      { className: 'col-span-6 row-span-5 col-start-1 row-start-1', tilt: 1.5 },
+      { className: 'col-span-6 row-span-6 col-start-7 row-start-1', tilt: -1.4 },
+      { className: 'col-span-9 row-span-5 col-start-2 row-start-8', tilt: 1.1 },
+    ],
+    rightQuoteClass: 'col-span-12 row-span-2 col-start-1 row-start-6',
+  },
+];
+
+// Deterministic per-year seeded permutation of 0..11 so each year gets a unique random layout order
+function getTemplateForMonth(seed: number, month: number): ScrapbookTemplate {
+  const order = Array.from({ length: 12 }, (_, i) => i);
+  let s = Math.abs(seed) * 2654435761 + 1013904223;
+  for (let i = order.length - 1; i > 0; i--) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const idx = order[(Math.max(1, month) - 1) % 12];
+  return SCRAPBOOK_TEMPLATES[idx];
+}
+
 function getSeasonLabel(month: number): string {
   if (month === 12 || month <= 2) return 'Winter Chapter';
   if (month <= 5) return 'Spring Chapter';
@@ -65,7 +262,6 @@ function AgedPhotoPrint({
         className,
       )}
     >
-      {/* Vintage masking-tape corners */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-1.5 left-3 h-2.5 w-7 -rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/85 shadow-sm z-10"
@@ -77,7 +273,10 @@ function AgedPhotoPrint({
 
       <button
         type="button"
-        onClick={() => onOpenPhoto(item)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenPhoto(item);
+        }}
         className="relative block h-full w-full overflow-hidden bg-stone-200 dark:bg-stone-800 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
         aria-label={`View photo ${item.fileName}`}
       >
@@ -88,7 +287,6 @@ function AgedPhotoPrint({
         />
       </button>
 
-      {/* Handwritten-style caption in the lower polaroid margin */}
       <div className="absolute inset-x-1.5 bottom-1 flex items-center justify-between gap-1 text-[#5c4833] dark:text-[#d8c7b0]">
         <span className="truncate font-romantic italic text-xs flex items-center gap-1">
           {item.gps?.city && <MapPin className="h-2.5 w-2.5 shrink-0 text-rose-700/75 dark:text-rose-300/80" />}
@@ -114,7 +312,7 @@ function AgedPhotoPrint({
 
 function QuoteNote({ quote, className }: { quote: string; className?: string }) {
   return (
-    <div className={cn('relative py-1 px-2 text-center shrink-0', className)}>
+    <div className={cn('relative py-1 px-2 text-center shrink-0 flex flex-col items-center justify-center', className)}>
       <div className="mx-auto mb-1 h-px w-10 bg-[#bfa882]/60 dark:bg-[#6b5842]/60" />
       <p className="font-romantic italic text-xs sm:text-sm leading-snug text-[#5a4632] dark:text-[#d9c7b0]">
         {quote}
@@ -129,24 +327,31 @@ export function YearBookPhotoSpread({
   chapter,
   leftPageNumber,
   rightPageNumber,
+  chapterEyebrow,
+  chapterSubtitle,
   onOpenPhoto,
   onToggleFavorite,
+  onPrevPage,
+  onNextPage,
 }: {
   year: number;
   chapter: YearBookChapter;
   leftPageNumber: number;
   rightPageNumber: number;
+  chapterEyebrow?: string;
+  chapterSubtitle?: string;
   onOpenPhoto: (item: MediaFileItem) => void;
   onToggleFavorite?: (mediaId: string) => void;
+  onPrevPage?: () => void;
+  onNextPage?: () => void;
 }) {
   const reducedMotion = useReducedMotion();
 
   const items = chapter.items;
-  const variant = chapter.month % 4;
-  const leftQuote = VINTAGE_QUOTES[(chapter.month - 1) % VINTAGE_QUOTES.length];
-  const rightQuote = VINTAGE_QUOTES[(chapter.month + 4) % VINTAGE_QUOTES.length];
+  const template = getTemplateForMonth(year, chapter.month);
+  const leftQuote = VINTAGE_QUOTES[(year + chapter.month - 1) % VINTAGE_QUOTES.length];
+  const rightQuote = VINTAGE_QUOTES[(year + chapter.month + 4) % VINTAGE_QUOTES.length];
 
-  // Distribute up to 5 photos across left (2) and right (3) pages so nothing ever overflows
   const leftItems = items.slice(0, Math.min(2, Math.max(1, Math.ceil(items.length / 2))));
   const rightItems = items.slice(leftItems.length, leftItems.length + 3);
 
@@ -158,7 +363,7 @@ export function YearBookPhotoSpread({
             <AgedPhotoPrint
               item={leftItems[0]}
               index={0}
-              tilt={variant % 2 === 0 ? -1.4 : 1.4}
+              tilt={template.leftSlots[0].tilt}
               onOpenPhoto={onOpenPhoto}
               onToggleFavorite={onToggleFavorite}
               reducedMotion={reducedMotion}
@@ -170,58 +375,24 @@ export function YearBookPhotoSpread({
       );
     }
 
-    // 2 photos on left page — varied organic sizes & positions
-    if (variant === 0 || variant === 2) {
-      return (
-        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
-          <AgedPhotoPrint
-            item={leftItems[0]}
-            index={0}
-            tilt={-1.5}
-            onOpenPhoto={onOpenPhoto}
-            onToggleFavorite={onToggleFavorite}
-            reducedMotion={reducedMotion}
-            className="col-span-10 row-span-7 col-start-1 row-start-1"
-          />
-          <AgedPhotoPrint
-            item={leftItems[1]}
-            index={1}
-            tilt={2.0}
-            onOpenPhoto={onOpenPhoto}
-            onToggleFavorite={onToggleFavorite}
-            reducedMotion={reducedMotion}
-            className="col-span-7 row-span-5 col-start-6 row-start-8"
-          />
-          <div className="col-span-5 row-span-4 col-start-1 row-start-8 flex items-center justify-center">
-            <QuoteNote quote={leftQuote} />
-          </div>
-        </div>
-      );
-    }
-
     return (
       <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
-        <div className="col-span-12 row-span-2 flex items-center justify-center">
-          <QuoteNote quote={leftQuote} />
-        </div>
-        <AgedPhotoPrint
-          item={leftItems[0]}
-          index={0}
-          tilt={1.6}
-          onOpenPhoto={onOpenPhoto}
-          onToggleFavorite={onToggleFavorite}
-          reducedMotion={reducedMotion}
-          className="col-span-7 row-span-9 col-start-1 row-start-3"
-        />
-        <AgedPhotoPrint
-          item={leftItems[1]}
-          index={1}
-          tilt={-2.1}
-          onOpenPhoto={onOpenPhoto}
-          onToggleFavorite={onToggleFavorite}
-          reducedMotion={reducedMotion}
-          className="col-span-5 row-span-6 col-start-8 row-start-5"
-        />
+        {leftItems.map((item, i) => {
+          const slot = template.leftSlots[i] ?? template.leftSlots[0];
+          return (
+            <AgedPhotoPrint
+              key={item.id}
+              item={item}
+              index={i}
+              tilt={slot.tilt}
+              onOpenPhoto={onOpenPhoto}
+              onToggleFavorite={onToggleFavorite}
+              reducedMotion={reducedMotion}
+              className={slot.className}
+            />
+          );
+        })}
+        <QuoteNote quote={leftQuote} className={template.leftQuoteClass} />
       </div>
     );
   };
@@ -246,7 +417,7 @@ export function YearBookPhotoSpread({
             <AgedPhotoPrint
               item={rightItems[0]}
               index={2}
-              tilt={1.5}
+              tilt={template.rightSlots[0].tilt}
               onOpenPhoto={onOpenPhoto}
               onToggleFavorite={onToggleFavorite}
               reducedMotion={reducedMotion}
@@ -263,61 +434,21 @@ export function YearBookPhotoSpread({
           <AgedPhotoPrint
             item={rightItems[0]}
             index={2}
-            tilt={1.8}
+            tilt={1.6}
             onOpenPhoto={onOpenPhoto}
             onToggleFavorite={onToggleFavorite}
             reducedMotion={reducedMotion}
-            className="col-span-9 row-span-6 col-start-4 row-start-1"
+            className="col-span-9 row-span-5 col-start-4 row-start-1"
           />
-          <div className="col-span-12 row-span-2 row-start-7 flex items-center justify-center">
-            <QuoteNote quote={rightQuote} />
-          </div>
+          <QuoteNote quote={rightQuote} className="col-span-12 row-span-2 row-start-6" />
           <AgedPhotoPrint
             item={rightItems[1]}
             index={3}
-            tilt={-1.6}
+            tilt={-1.5}
             onOpenPhoto={onOpenPhoto}
             onToggleFavorite={onToggleFavorite}
             reducedMotion={reducedMotion}
-            className="col-span-9 row-span-4 col-start-1 row-start-9"
-          />
-        </div>
-      );
-    }
-
-    // 3 photos on right page — asymmetric random-feeling album mosaic that fits 100% inside height
-    if (variant === 0 || variant === 3) {
-      return (
-        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
-          <div className="col-span-12 row-span-2 flex items-center justify-center">
-            <QuoteNote quote={rightQuote} />
-          </div>
-          <AgedPhotoPrint
-            item={rightItems[0]}
-            index={2}
-            tilt={-1.3}
-            onOpenPhoto={onOpenPhoto}
-            onToggleFavorite={onToggleFavorite}
-            reducedMotion={reducedMotion}
-            className="col-span-7 row-span-6 col-start-1 row-start-3"
-          />
-          <AgedPhotoPrint
-            item={rightItems[1]}
-            index={3}
-            tilt={2.2}
-            onOpenPhoto={onOpenPhoto}
-            onToggleFavorite={onToggleFavorite}
-            reducedMotion={reducedMotion}
-            className="col-span-5 row-span-5 col-start-8 row-start-4"
-          />
-          <AgedPhotoPrint
-            item={rightItems[2]}
-            index={4}
-            tilt={-0.9}
-            onOpenPhoto={onOpenPhoto}
-            onToggleFavorite={onToggleFavorite}
-            reducedMotion={reducedMotion}
-            className="col-span-8 row-span-4 col-start-3 row-start-9"
+            className="col-span-9 row-span-5 col-start-1 row-start-8"
           />
         </div>
       );
@@ -325,74 +456,73 @@ export function YearBookPhotoSpread({
 
     return (
       <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
-        <AgedPhotoPrint
-          item={rightItems[0]}
-          index={2}
-          tilt={1.5}
-          onOpenPhoto={onOpenPhoto}
-          onToggleFavorite={onToggleFavorite}
-          reducedMotion={reducedMotion}
-          className="col-span-6 row-span-6 col-start-1 row-start-1"
-        />
-        <AgedPhotoPrint
-          item={rightItems[1]}
-          index={3}
-          tilt={-1.8}
-          onOpenPhoto={onOpenPhoto}
-          onToggleFavorite={onToggleFavorite}
-          reducedMotion={reducedMotion}
-          className="col-span-6 row-span-5 col-start-7 row-start-2"
-        />
-        <div className="col-span-6 row-span-5 col-start-1 row-start-8 flex items-center justify-center">
-          <QuoteNote quote={rightQuote} />
-        </div>
-        <AgedPhotoPrint
-          item={rightItems[2]}
-          index={4}
-          tilt={1.2}
-          onOpenPhoto={onOpenPhoto}
-          onToggleFavorite={onToggleFavorite}
-          reducedMotion={reducedMotion}
-          className="col-span-6 row-span-6 col-start-7 row-start-7"
-        />
+        {rightItems.map((item, i) => {
+          const slot = template.rightSlots[i] ?? template.rightSlots[0];
+          return (
+            <AgedPhotoPrint
+              key={item.id}
+              item={item}
+              index={i + 2}
+              tilt={slot.tilt}
+              onOpenPhoto={onOpenPhoto}
+              onToggleFavorite={onToggleFavorite}
+              reducedMotion={reducedMotion}
+              className={slot.className}
+            />
+          );
+        })}
+        <QuoteNote quote={rightQuote} className={template.rightQuoteClass} />
       </div>
     );
   };
 
   return (
     <div className="relative grid h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6] overflow-hidden">
-      {/* Ornate aged-book inner border */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-2.5 sm:inset-3.5 border border-[#bfa882]/45 dark:border-[#63513d]/45 rounded-lg"
       />
 
-      {/* LEFT PAGE */}
-      <div className="relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden">
+      {/* LEFT PAGE (Click background to turn to previous page) */}
+      <div
+        onClick={onPrevPage}
+        title={onPrevPage ? 'Click left page for previous spread' : undefined}
+        className={cn(
+          'relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden',
+          onPrevPage && 'cursor-pointer',
+        )}
+      >
         <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-[#bfa882]/40 dark:border-[#5e4d3a]/50 shrink-0">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#8a6d4b] dark:text-[#b89b78]">
-              Chapter · {year}
+              {chapterEyebrow ?? `Chapter · ${year}`}
             </div>
             <h3 className="font-romantic text-2xl sm:text-3xl font-bold tracking-tight leading-none mt-0.5">
               {chapter.label}
             </h3>
           </div>
           <span className="font-romantic italic text-xs sm:text-sm text-[#7a6043] dark:text-[#bca284]">
-            {getSeasonLabel(chapter.month)}
+            {chapterSubtitle ?? getSeasonLabel(chapter.month)}
           </span>
         </div>
 
         {renderLeftCollage()}
 
         <div className="flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-1 shrink-0">
-          <span>{chapter.label} · {year}</span>
+          <span>{chapter.label}</span>
           <span>— {leftPageNumber} —</span>
         </div>
       </div>
 
-      {/* RIGHT PAGE */}
-      <div className="relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden">
+      {/* RIGHT PAGE (Click background to turn to next page) */}
+      <div
+        onClick={onNextPage}
+        title={onNextPage ? 'Click right page for next spread' : undefined}
+        className={cn(
+          'relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden',
+          onNextPage && 'cursor-pointer',
+        )}
+      >
         {renderRightCollage()}
 
         <div className="flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-1 shrink-0">

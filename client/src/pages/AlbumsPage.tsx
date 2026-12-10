@@ -1,8 +1,16 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, useReducedMotion } from 'motion/react';
-import { FolderOpen, Loader2, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, FolderOpen, Loader2, Plus, Settings2, Trash2 } from 'lucide-react';
+import { YearBookAnimatedCover } from '@/components/gallery/YearBookAnimatedCover';
+import type { CustomAlbumBookInput } from '@/components/gallery/YearlyAlbumBookModal';
+
+const YearlyAlbumBookModal = lazy(() =>
+  import('@/components/gallery/YearlyAlbumBookModal').then((m) => ({
+    default: m.YearlyAlbumBookModal,
+  })),
+);
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -32,6 +40,7 @@ export function AlbumsPage() {
   const { activeSpaceId, activeSpace } = useSpace();
   const reducedMotion = useReducedMotion();
   const [createOpen, setCreateOpen] = useState(false);
+  const [activeBook, setActiveBook] = useState<CustomAlbumBookInput | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -142,63 +151,100 @@ export function AlbumsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
-          {albums.map((album, idx) => (
-            <motion.div
-              key={album.id}
-              initial={reducedMotion ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, delay: Math.min(idx * 0.04, 0.25) }}
-              whileHover={reducedMotion ? undefined : { y: -4 }}
-            >
-              <Card className="overflow-hidden group rounded-2xl border-border/70 hover:romantic-glow transition-shadow">
-                <Link to={`/albums/${album.id}`} className="block">
-                  <div className="aspect-[4/3] bg-muted relative overflow-hidden">
-                    {album.coverMediaId ? (
-                      <img
-                        src={`/api/media/${album.coverMediaId}/thumbnail`}
-                        alt={album.title}
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="h-full w-full flex items-center justify-center text-muted-foreground">
-                        <FolderOpen className="h-10 w-10" />
-                      </div>
-                    )}
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/55 via-black/15 to-transparent opacity-80"
-                    />
-                    <span className="absolute bottom-2.5 left-3 rounded-full bg-black/45 backdrop-blur-md px-2.5 py-0.5 text-[11px] font-medium text-white">
-                      {album.itemCount} {album.itemCount === 1 ? 'item' : 'items'}
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 sm:gap-6">
+          {albums.map((album, idx) => {
+            const titleSeed = album.title.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+            return (
+              <motion.div
+                key={album.id}
+                initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: Math.min(idx * 0.04, 0.25) }}
+                whileHover={
+                  reducedMotion
+                    ? undefined
+                    : { y: -6, rotateY: -12, scale: 1.02, transition: { type: 'spring', stiffness: 280, damping: 20 } }
+                }
+                style={{ transformStyle: 'preserve-3d', transformOrigin: 'left center', perspective: 1100 }}
+                className="group relative"
+              >
+                {/* Layered paper pages peeking on the right edge */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-y-2 -right-1.5 w-2 rounded-r-md bg-stone-200 dark:bg-stone-700 border border-l-0 border-black/10 dark:border-white/10 transition-transform duration-300 group-hover:translate-x-1"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-y-3 -right-2.5 w-2 rounded-r-md bg-stone-100 dark:bg-stone-800 border border-l-0 border-black/10 dark:border-white/10 transition-transform duration-300 group-hover:translate-x-2"
+                />
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveBook({
+                      id: album.id,
+                      title: album.title,
+                      description: album.description,
+                      itemCount: album.itemCount,
+                    })
+                  }
+                  className="relative block w-full aspect-[3/4] overflow-hidden rounded-r-xl rounded-l-[4px] border border-amber-200/20 shadow-md group-hover:romantic-glow transition-shadow text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  aria-label={`Open ${album.title} book`}
+                >
+                  <YearBookAnimatedCover
+                    year={titleSeed}
+                    count={album.itemCount}
+                    title={album.title}
+                    compact
+                  />
+                  <div className="absolute bottom-2.5 inset-x-0 flex justify-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-black/55 backdrop-blur-sm px-2.5 py-0.5 text-[10px] text-amber-100">
+                      <BookOpen className="h-2.5 w-2.5" />
+                      Open Book
                     </span>
                   </div>
-                </Link>
-                <CardContent className="p-3.5 flex items-center justify-between gap-2">
-                  <Link to={`/albums/${album.id}`} className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-medium truncate">{album.title}</span>
-                      {album.isAutoSynced && (
-                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">
-                          Folder
-                        </Badge>
-                      )}
-                    </div>
+                </button>
+
+                {/* Subtle top-right quick actions on hover */}
+                <div className="absolute top-2 right-2 z-20 flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                  <Link
+                    to={`/albums/${album.id}`}
+                    title="Manage album photos"
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 backdrop-blur-sm"
+                  >
+                    <Settings2 className="h-3.5 w-3.5" />
                   </Link>
-                  <Button
-                    variant="ghost"
-                    size="icon"
+                  <button
+                    type="button"
                     aria-label={`Delete ${album.title}`}
-                    className="h-8 w-8 text-muted-foreground opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-destructive transition-opacity shrink-0"
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white hover:bg-rose-600 backdrop-blur-sm"
                     onClick={() => deleteMutation.mutate(album.id)}
                   >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </CardContent>
-              </Card>
-            </motion.div>
-          ))}
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {album.isAutoSynced && (
+                  <Badge
+                    variant="secondary"
+                    className="mt-1.5 text-[10px] px-1.5 py-0"
+                  >
+                    Folder
+                  </Badge>
+                )}
+              </motion.div>
+            );
+          })}
         </div>
+      )}
+
+      {activeBook && (
+        <Suspense fallback={null}>
+          <YearlyAlbumBookModal
+            customAlbum={activeBook}
+            onClose={() => setActiveBook(null)}
+          />
+        </Suspense>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

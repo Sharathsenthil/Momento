@@ -48,16 +48,23 @@ const SPARKLES = [
 export function YearBookAnimatedCover({
   year,
   count,
+  title,
+  subtitle,
   compact = false,
   className,
 }: {
   year: number;
   count: number;
+  title?: string;
+  subtitle?: string;
   compact?: boolean;
   className?: string;
 }) {
   const reducedMotion = useReducedMotion();
-  const theme = COVER_THEMES[Math.abs(year) % COVER_THEMES.length];
+  const seed = title
+    ? title.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
+    : Math.abs(year);
+  const theme = COVER_THEMES[seed % COVER_THEMES.length];
 
   return (
     <div
@@ -222,23 +229,29 @@ export function YearBookAnimatedCover({
             compact ? 'text-[8px]' : 'text-[11px]',
           )}
         >
-          Volume · {year}
+          {title ? 'Album Keepsake' : `Volume · ${year}`}
         </div>
 
         <div
           className={cn(
-            'font-romantic font-bold tracking-tight leading-none mt-1',
+            'font-romantic font-bold tracking-tight leading-none mt-1 max-w-full truncate px-1',
             theme.accent,
-            compact ? 'text-3xl sm:text-4xl' : 'text-6xl sm:text-8xl',
+            compact
+              ? title
+                ? 'text-xl sm:text-2xl'
+                : 'text-3xl sm:text-4xl'
+              : title
+                ? 'text-4xl sm:text-6xl'
+                : 'text-6xl sm:text-8xl',
           )}
           style={{ textShadow: '0 2px 14px rgba(0,0,0,0.45)' }}
         >
-          {year}
+          {title ?? year}
         </div>
 
         {!compact && (
           <p className="mt-3 font-romantic italic text-base sm:text-xl text-amber-100/85 max-w-xs">
-            {theme.subtitle}
+            {subtitle || theme.subtitle}
           </p>
         )}
 
