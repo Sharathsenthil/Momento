@@ -105,7 +105,7 @@ export function YearlyAlbumBookModal({
 
   useEffect(() => {
     if (!turnState) return;
-    const timer = window.setTimeout(() => setTurnState(null), 680);
+    const timer = window.setTimeout(() => setTurnState(null), 1120);
     return () => window.clearTimeout(timer);
   }, [turnState]);
 
@@ -259,22 +259,14 @@ export function YearlyAlbumBookModal({
     (nextIdx: number) => {
       if (nextIdx < 0 || nextIdx >= spreads.length || nextIdx === spreadIndex) return;
       const dir: 1 | -1 = nextIdx > spreadIndex ? 1 : -1;
-      const fromSp = spreads[spreadIndex];
-      const toSp = spreads[nextIdx];
-      const bothBookPages =
-        !reducedMotion &&
-        fromSp &&
-        toSp &&
-        (fromSp.kind === 'graphical' || fromSp.kind === 'chapter') &&
-        (toSp.kind === 'graphical' || toSp.kind === 'chapter');
-      if (bothBookPages) {
+      if (!reducedMotion) {
         setTurnState({ id: Date.now(), fromIdx: spreadIndex, toIdx: nextIdx, dir });
       } else {
         setTurnState(null);
       }
       setSpreadIndex(nextIdx);
     },
-    [spreads, spreadIndex, reducedMotion],
+    [spreads.length, spreadIndex, reducedMotion],
   );
 
   const goNext = useCallback(() => {
@@ -433,7 +425,15 @@ export function YearlyAlbumBookModal({
 
   const fromSpread = turnState ? spreads[turnState.fromIdx] : null;
   const toSpread = turnState ? spreads[turnState.toIdx] : null;
-  const isTwoPageTurn = Boolean(!isMobile && turnState && fromSpread && toSpread);
+  const isTwoPageTurn = Boolean(
+    !isMobile &&
+      turnState &&
+      fromSpread &&
+      toSpread &&
+      (fromSpread.kind === 'graphical' || fromSpread.kind === 'chapter') &&
+      (toSpread.kind === 'graphical' || toSpread.kind === 'chapter'),
+  );
+  const isCoverOrEdgeTurn = Boolean(turnState && !isTwoPageTurn);
 
   const modalContent = (
     <div
@@ -554,8 +554,25 @@ export function YearlyAlbumBookModal({
             currentSpread.kind === 'cover' || currentSpread.kind === 'back' ? 'max-w-xl' : 'max-w-[1600px]',
           )}
         >
-          {/* Base Book Spread (always mounted underneath) */}
-          <div
+          {/* Base Book Spread (with slow 3D swing when opening/closing Front or Back Cover) */}
+          <motion.div
+            key={isCoverOrEdgeTurn ? currentSpread.key : 'open-book-base'}
+            initial={
+              isCoverOrEdgeTurn && turnState && !reducedMotion
+                ? {
+                    rotateY: turnState.dir > 0 ? 48 : -48,
+                    scale: 0.96,
+                    opacity: 0.65,
+                  }
+                : false
+            }
+            animate={{ rotateY: 0, scale: 1, opacity: 1 }}
+            transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
+            style={{
+              transformStyle: 'preserve-3d',
+              transformOrigin:
+                turnState && turnState.dir < 0 ? 'right center' : 'left center',
+            }}
             className={cn(
               'relative w-full h-full overflow-hidden rounded-2xl sm:rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)]',
               currentSpread.kind === 'cover' || currentSpread.kind === 'back'
@@ -667,18 +684,35 @@ export function YearlyAlbumBookModal({
             )}
 
             {currentSpread.kind === 'back' && mergedBookData && (
-              <div className="relative flex h-full w-full flex-col items-center justify-center p-8 text-center">
-                <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-rose-500/30 to-amber-500/20 border border-rose-300/25 text-rose-300 mb-4 shadow-lg">
+              <div
+                onClick={() => canPrev && goPrev()}
+                className={cn(
+                  'relative flex h-full w-full flex-col items-center justify-center p-8 text-center',
+                  canPrev && 'cursor-pointer',
+                )}
+              >
+                <div className="pointer-events-none absolute inset-0">
+                  <YearBookAnimatedCover
+                    year={bookSeed}
+                    count={bookCount}
+                    title={customAlbum?.title}
+                    isBackCover
+                  />
+                </div>
+                <div className="relative z-10 inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-rose-500/30 to-amber-500/20 border border-rose-300/25 text-rose-300 mb-4 shadow-lg">
                   <Heart className="h-6 w-6 fill-rose-400 text-rose-400" />
                 </div>
-                <h3 className="font-romantic text-4xl sm:text-5xl font-bold tracking-tight">
+                <h3 className="relative z-10 font-romantic text-4xl sm:text-5xl font-bold tracking-tight text-amber-100">
                   {customAlbum ? customAlbum.title : `That was ${album?.year}`}
                 </h3>
-                <p className="mt-2 max-w-md font-romantic italic text-base sm:text-lg text-white/80">
+                <p className="relative z-10 mt-2 max-w-md font-romantic italic text-base sm:text-lg text-amber-100/80">
                   {mergedBookData.stats.totalCount.toLocaleString()} cherished memories — kept safe forever.
                 </p>
 
-                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative z-10 mt-6 flex flex-wrap items-center justify-center gap-3"
+                >
                   <Button
                     type="button"
                     variant="outline"
@@ -704,7 +738,10 @@ export function YearlyAlbumBookModal({
                 </div>
 
                 {!isCustom && onSelectYear && (adjacentYears.newer || adjacentYears.older) && (
-                  <div className="mt-8 flex items-center gap-3 pt-6 border-t border-white/10">
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="relative z-10 mt-8 flex items-center gap-3 pt-6 border-t border-white/10"
+                  >
                     {adjacentYears.newer && (
                       <Button
                         type="button"
@@ -733,16 +770,16 @@ export function YearlyAlbumBookModal({
                 )}
               </div>
             )}
-          </div>
+          </motion.div>
 
-          {/* Real 2-Sided 3D Turning Page Leaf (Desktop: turns right->left or left->right with actual photos on both faces!) */}
+          {/* Real 2-Sided 3D Turning Page Leaf (slow 1.05s turn with actual photos on both faces!) */}
           {isTwoPageTurn && turnState && fromSpread && toSpread && (
             <motion.div
               key={turnState.id}
               aria-hidden="true"
               initial={{ rotateY: 0 }}
               animate={{ rotateY: turnState.dir > 0 ? -180 : 180 }}
-              transition={{ duration: 0.62, ease: [0.32, 0.72, 0.24, 1] }}
+              transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
               onAnimationComplete={() =>
                 setTurnState((cur) => (cur?.id === turnState.id ? null : cur))
               }

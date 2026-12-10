@@ -100,6 +100,7 @@ export function YearBookAnimatedCover({
   subtitle,
   colorIndex,
   compact = false,
+  isBackCover = false,
   className,
 }: {
   year: number;
@@ -108,6 +109,7 @@ export function YearBookAnimatedCover({
   subtitle?: string;
   colorIndex?: number;
   compact?: boolean;
+  isBackCover?: boolean;
   className?: string;
 }) {
   const reducedMotion = useReducedMotion();
@@ -236,10 +238,15 @@ export function YearBookAnimatedCover({
         ))}
       </svg>
 
-      {/* Left Spine Binding Shadow */}
+      {/* Spine Binding Shadow (left on front cover, right on back cover) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 w-3.5 sm:w-5 bg-gradient-to-r from-black/75 via-white/15 to-transparent"
+        className={cn(
+          'pointer-events-none absolute inset-y-0 w-3.5 sm:w-5',
+          isBackCover
+            ? 'right-0 bg-gradient-to-l from-black/75 via-white/15 to-transparent'
+            : 'left-0 bg-gradient-to-r from-black/75 via-white/15 to-transparent',
+        )}
       />
 
       {/* Gold-foil light sweep */}
@@ -252,7 +259,8 @@ export function YearBookAnimatedCover({
         />
       )}
 
-      {/* Centered Embossed Cover Emblem & Year */}
+      {/* Centered Embossed Cover Emblem & Year (hidden when used as decorative Back Cover backdrop) */}
+      {!isBackCover && (
       <div
         className={cn(
           'relative z-10 flex h-full w-full flex-col items-center justify-center text-center',
@@ -317,6 +325,7 @@ export function YearBookAnimatedCover({
           {count.toLocaleString()} {count === 1 ? 'memory' : 'memories'}
         </div>
       </div>
+      )}
     </div>
   );
 }
