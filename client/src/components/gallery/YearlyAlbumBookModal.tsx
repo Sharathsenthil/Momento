@@ -123,8 +123,8 @@ export function YearlyAlbumBookModal({
     if (!customAlbumQuery.data) return undefined;
     const items = customAlbumQuery.data.items;
     const chapters: YearBookChapter[] = [];
-    for (let i = 0; i < items.length; i += 8) {
-      const slice = items.slice(i, i + 8);
+    for (let i = 0; i < items.length; i += 5) {
+      const slice = items.slice(i, i + 5);
       const idx = chapters.length;
       chapters.push({
         month: (idx % 12) + 1,
@@ -165,7 +165,7 @@ export function YearlyAlbumBookModal({
     const merged: YearBookChapter[] = [];
     for (const ch of bookData.chapters) {
       const prev = merged[merged.length - 1];
-      if (prev && (prev.items.length < 4 || ch.items.length < 4) && prev.items.length + ch.items.length <= 8) {
+      if (prev && (prev.items.length < 4 || ch.items.length < 4) && prev.items.length + ch.items.length <= 6) {
         merged[merged.length - 1] = {
           ...prev,
           label: `${prev.label} & ${ch.label}`,
@@ -306,7 +306,7 @@ export function YearlyAlbumBookModal({
     [spreads[spreadIndex + 1], spreads[spreadIndex + 2]].forEach((nextSpread) => {
       if (nextSpread?.kind === 'chapter') {
         const ch = mergedBookData.chapters[nextSpread.chapterIndex];
-        ch?.items.slice(0, 8).forEach((item) => {
+        ch?.items.slice(0, 5).forEach((item) => {
           const img = new Image();
           img.src = `/api/media/${item.id}/thumbnail`;
         });
