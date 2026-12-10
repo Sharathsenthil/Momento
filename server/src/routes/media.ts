@@ -882,7 +882,7 @@ router.get('/year-book', async (req, res, next) => {
         month: idx + 1,
         label: MEMORY_MONTH_NAMES[idx],
         totalInMonth: monthCountMap.get(idx + 1) ?? docs.length,
-        items: pickDiverseMonthPhotos(docs, 5).map((doc) =>
+        items: pickDiverseMonthPhotos(docs, 8).map((doc) =>
           serializeMedia(doc, favoriteSet, folderNameMap),
         ),
       }))

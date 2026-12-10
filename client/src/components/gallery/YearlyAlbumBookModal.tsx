@@ -123,8 +123,8 @@ export function YearlyAlbumBookModal({
     if (!customAlbumQuery.data) return undefined;
     const items = customAlbumQuery.data.items;
     const chapters: YearBookChapter[] = [];
-    for (let i = 0; i < items.length; i += 5) {
-      const slice = items.slice(i, i + 5);
+    for (let i = 0; i < items.length; i += 8) {
+      const slice = items.slice(i, i + 8);
       const idx = chapters.length;
       chapters.push({
         month: (idx % 12) + 1,
@@ -278,7 +278,7 @@ export function YearlyAlbumBookModal({
     [spreads[spreadIndex + 1], spreads[spreadIndex + 2]].forEach((nextSpread) => {
       if (nextSpread?.kind === 'chapter') {
         const ch = bookData.chapters[nextSpread.chapterIndex];
-        ch?.items.slice(0, 5).forEach((item) => {
+        ch?.items.slice(0, 8).forEach((item) => {
           const img = new Image();
           img.src = `/api/media/${item.id}/thumbnail`;
         });
