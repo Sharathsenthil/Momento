@@ -79,7 +79,7 @@ export function YearlyAlbumBookModal({
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false,
   );
   const [spreadIndex, setSpreadIndex] = useState(0);
-  const [flipLeaf, setFlipLeaf] = useState<{ id: number; dir: 1 | -1 } | null>(null);
+  const [turnAnim, setTurnAnim] = useState<{ id: number; dir: 1 | -1 } | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
 
@@ -92,17 +92,16 @@ export function YearlyAlbumBookModal({
 
   useEffect(() => {
     setSpreadIndex(0);
-    setFlipLeaf(null);
+    setTurnAnim(null);
     setViewerIndex(null);
     setAutoPlay(false);
   }, [bookKey]);
 
-  // Safety cleanup so flipLeaf can never remain stuck over a page
   useEffect(() => {
-    if (!flipLeaf) return;
-    const timer = window.setTimeout(() => setFlipLeaf(null), 620);
+    if (!turnAnim) return;
+    const timer = window.setTimeout(() => setTurnAnim(null), 520);
     return () => window.clearTimeout(timer);
-  }, [flipLeaf]);
+  }, [turnAnim]);
 
   const yearBookQuery = useQuery({
     queryKey: ['year-book', album?.year, activeSpaceId],
@@ -240,7 +239,7 @@ export function YearlyAlbumBookModal({
     (nextIdx: number) => {
       if (nextIdx < 0 || nextIdx >= spreads.length || nextIdx === spreadIndex) return;
       const dir: 1 | -1 = nextIdx > spreadIndex ? 1 : -1;
-      setFlipLeaf({ id: Date.now(), dir });
+      setTurnAnim({ id: Date.now(), dir });
       setSpreadIndex(nextIdx);
     },
     [spreads.length, spreadIndex],
@@ -474,8 +473,23 @@ export function YearlyAlbumBookModal({
             currentSpread.kind === 'cover' || currentSpread.kind === 'back' ? 'max-w-xl' : 'max-w-[1600px]',
           )}
         >
-          {/* Base Book Spread (always mounted underneath — zero scroll on all devices!) */}
-          <div
+          {/* Base Book Spread — unfolds in 3D with a translucent page-curl wave (never blank!) */}
+          <motion.div
+            key={currentSpread.key}
+            initial={
+              reducedMotion || !turnAnim
+                ? false
+                : {
+                    rotateY: turnAnim.dir > 0 ? 32 : -32,
+                    scale: 0.97,
+                  }
+            }
+            animate={{ rotateY: 0, scale: 1 }}
+            transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+            style={{
+              transformStyle: 'preserve-3d',
+              transformOrigin: turnAnim && turnAnim.dir < 0 ? 'right center' : 'left center',
+            }}
             className={cn(
               'relative w-full h-full overflow-hidden rounded-2xl sm:rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)]',
               currentSpread.kind === 'cover' || currentSpread.kind === 'back'
@@ -483,6 +497,17 @@ export function YearlyAlbumBookModal({
                 : 'border-[6px] border-[#3d2518] dark:border-[#2a1a11] bg-[#f4ebd9] dark:bg-[#211b15] text-foreground',
             )}
           >
+            {/* Translucent sweeping page-curl light & spine shadow wave (photos stay 100% visible!) */}
+            {turnAnim && !reducedMotion && (
+              <motion.div
+                key={`wave-${turnAnim.id}`}
+                aria-hidden="true"
+                initial={{ x: turnAnim.dir > 0 ? '100%' : '-100%', opacity: 0.7 }}
+                animate={{ x: turnAnim.dir > 0 ? '-120%' : '120%', opacity: 0 }}
+                transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-black/20 via-amber-100/35 to-black/20 z-30"
+              />
+            )}
             {/* Crimson silk bookmark ribbon on open spreads */}
             {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
               <div
@@ -655,68 +680,7 @@ export function YearlyAlbumBookModal({
                 )}
               </div>
             )}
-          </div>
-
-          {/* True 3D Hinged Page-Flip Overlay (no AnimatePresence unmount flicker!) */}
-          {flipLeaf && !reducedMotion && (currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
-            <motion.div
-              key={flipLeaf.id}
-              aria-hidden="true"
-              initial={{ rotateY: 0, opacity: 1 }}
-              animate={{
-                rotateY: flipLeaf.dir > 0 ? -180 : 180,
-                opacity: [1, 1, 1, 0],
-              }}
-              transition={{
-                duration: 0.56,
-                times: [0, 0.7, 0.88, 1],
-                ease: [0.32, 0.72, 0.24, 1],
-              }}
-              onAnimationComplete={() => setFlipLeaf(null)}
-              style={{
-                transformStyle: 'preserve-3d',
-                transformOrigin: isMobile
-                  ? 'left center'
-                  : flipLeaf.dir > 0
-                    ? 'left center'
-                    : 'right center',
-              }}
-              className={cn(
-                'pointer-events-none absolute inset-y-1.5 z-40',
-                isMobile
-                  ? 'inset-x-1.5'
-                  : flipLeaf.dir > 0
-                    ? 'left-1/2 w-[calc(50%-6px)]'
-                    : 'right-1/2 w-[calc(50%-6px)]',
-              )}
-            >
-              {/* Front of turning leaf */}
-              <div
-                style={{ backfaceVisibility: 'hidden' }}
-                className={cn(
-                  'absolute inset-0 shadow-[0_12px_36px_rgba(0,0,0,0.45)] border border-[#bfa882]/70 dark:border-[#5e4d3a]/70',
-                  flipLeaf.dir > 0 ? 'rounded-r-2xl' : 'rounded-l-2xl',
-                  'bg-gradient-to-br from-[#f6eedb] via-[#ead8b8] to-[#dcc39a] dark:from-[#2c231b] dark:via-[#221b14] dark:to-[#18130e]',
-                )}
-              >
-                <div className="absolute inset-4 border border-[#bfa882]/40 dark:border-[#63513d]/40 rounded-md" />
-                <div className="absolute inset-0 bg-gradient-to-r from-black/20 via-amber-50/25 to-transparent" />
-              </div>
-
-              {/* Back of turning leaf */}
-              <div
-                style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
-                className={cn(
-                  'absolute inset-0 shadow-[0_12px_36px_rgba(0,0,0,0.45)] border border-[#bfa882]/70 dark:border-[#5e4d3a]/70',
-                  flipLeaf.dir > 0 ? 'rounded-l-2xl' : 'rounded-r-2xl',
-                  'bg-gradient-to-bl from-[#f4ebd9] via-[#e8d5b5] to-[#d9bf94] dark:from-[#282018] dark:via-[#1f1812] dark:to-[#16110c]',
-                )}
-              >
-                <div className="absolute inset-4 border border-[#bfa882]/40 dark:border-[#63513d]/40 rounded-md" />
-                <div className="absolute inset-0 bg-gradient-to-l from-black/20 via-amber-50/20 to-transparent" />
-              </div>
-            </motion.div>
-          )}
+          </motion.div>
         </div>
 
         <button
