@@ -804,67 +804,57 @@ router.get('/year-book', async (req, res, next) => {
                 },
               },
             },
-            { $sample: { size: 45 } },
+            // Guarantee equal representation for every active day (1..31) regardless of burst counts
+            {
+              $group: {
+                _id: { $dayOfMonth: '$captureDate' },
+                firstDoc: { $first: '$$ROOT' },
+                lastDoc: { $last: '$$ROOT' },
+              },
+            },
           ]),
         ),
       ),
     ]);
 
-    const pickDiverseMonthPhotos = <T extends { _id: unknown; driveFileId?: string; fileName?: string; captureDate: Date }>(
-      docs: T[],
-      target = 5,
-    ): T[] => {
-      if (docs.length === 0) return [];
-      const seenDrive = new Set<string>();
-      const seenNames = new Set<string>();
-      const uniqueDocs = docs.filter((d) => {
-        const dfId = d.driveFileId ? String(d.driveFileId) : String(d._id);
-        const fn = (d.fileName || '').toLowerCase();
-        if (seenDrive.has(dfId) || (fn && seenNames.has(fn))) return false;
-        seenDrive.add(dfId);
-        if (fn) seenNames.add(fn);
-        return true;
-      });
-      if (uniqueDocs.length <= target) return uniqueDocs;
+    const pickDiverseMonthPhotos = (
+      dayGroups: { _id: number; firstDoc: any; lastDoc: any }[],
+      target = 13,
+    ) => {
+      if (dayGroups.length === 0) return [];
+      const shuffledDays = [...dayGroups].sort(() => Math.random() - 0.5);
+      const picked: any[] = [];
+      const seenIds = new Set<string>();
 
-      // First pass: pick evenly across distinct calendar days
-      const byDay = new Map<string, T[]>();
-      for (const d of uniqueDocs) {
-        const dayKey = new Date(d.captureDate).toISOString().slice(0, 10);
-        const arr = byDay.get(dayKey) || [];
-        arr.push(d);
-        byDay.set(dayKey, arr);
-      }
-      const picked: T[] = [];
-      const pickedIds = new Set<string>();
-      const days = Array.from(byDay.values());
-      if (days.length >= target) {
-        // Shuffle distinct days randomly, pick 1 per random day, then sort ascending by captureDate
-        const shuffledDays = [...days].sort(() => Math.random() - 0.5).slice(0, target);
-        for (const dayBucket of shuffledDays) {
-          const candidate = dayBucket[Math.floor(Math.random() * dayBucket.length)];
+      // Pass 1: pick 1 random photo (first or last of that day) from each distinct day
+      for (const g of shuffledDays) {
+        if (picked.length >= target) break;
+        const candidate = Math.random() < 0.5 ? g.firstDoc : g.lastDoc;
+        const id = String(candidate._id);
+        if (!seenIds.has(id)) {
+          seenIds.add(id);
           picked.push(candidate);
         }
-        return picked.sort((a, b) => new Date(a.captureDate).getTime() - new Date(b.captureDate).getTime());
       }
 
-      // Fewer than `target` distinct days: take 1 per day first, then space out remaining by time
-      for (const dayBucket of days) {
-        const candidate = dayBucket[0];
-        picked.push(candidate);
-        pickedIds.add(String(candidate._id));
-      }
-      const remaining = uniqueDocs.filter((d) => !pickedIds.has(String(d._id)));
-      const need = target - picked.length;
-      for (let i = 0; i < need && remaining.length > 0; i++) {
-        const idx = Math.min(remaining.length - 1, Math.floor(((i + 0.5) * remaining.length) / need));
-        const candidate = remaining[idx];
-        if (!pickedIds.has(String(candidate._id))) {
-          picked.push(candidate);
-          pickedIds.add(String(candidate._id));
+      // Pass 2 (only if month has fewer than `target` distinct days): add second photo from those days
+      if (picked.length < target) {
+        for (const g of shuffledDays) {
+          if (picked.length >= target) break;
+          for (const candidate of [g.firstDoc, g.lastDoc]) {
+            const id = String(candidate._id);
+            if (!seenIds.has(id)) {
+              seenIds.add(id);
+              picked.push(candidate);
+              if (picked.length >= target) break;
+            }
+          }
         }
       }
-      return picked.sort((a, b) => new Date(a.captureDate).getTime() - new Date(b.captureDate).getTime());
+
+      return picked.sort(
+        (a, b) => new Date(a.captureDate).getTime() - new Date(b.captureDate).getTime(),
+      );
     };
 
     const facet = aggResult[0] ?? {};
