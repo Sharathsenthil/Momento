@@ -234,10 +234,14 @@ function formatPhotoCaption(item: MediaFileItem): string {
   return place ? `${date} · ${place}` : date;
 }
 
+type FrameStyle = 'taped' | 'gold' | 'corners' | 'wax' | 'stitched';
+const FRAME_STYLES: FrameStyle[] = ['taped', 'gold', 'corners', 'wax', 'stitched'];
+
 function AgedPhotoPrint({
   item,
   index,
   tilt = 0,
+  frameStyle = 'taped',
   className,
   onOpenPhoto,
   onToggleFavorite,
@@ -246,30 +250,61 @@ function AgedPhotoPrint({
   item: MediaFileItem;
   index: number;
   tilt?: number;
+  frameStyle?: FrameStyle;
   className?: string;
   onOpenPhoto: (item: MediaFileItem) => void;
   onToggleFavorite?: (mediaId: string) => void;
   reducedMotion: boolean | null;
 }) {
+  const frameClasses: Record<FrameStyle, string> = {
+    taped:
+      'bg-[#fbf6ec] dark:bg-[#2c241c] p-1.5 pb-6 rounded-sm border border-[#d6c4a5] dark:border-[#4a3c2d] shadow-[0_6px_18px_rgba(35,22,10,0.28)]',
+    gold:
+      'bg-gradient-to-br from-[#d9b56c] via-[#b88d3d] to-[#9b7228] p-2 pb-6 rounded-sm border-2 border-[#e8cf91]/80 shadow-[0_8px_22px_rgba(35,22,10,0.35)]',
+    corners:
+      'bg-[#f8f1e3] dark:bg-[#272019] p-2 pb-6 rounded-none border border-[#cbb794] dark:border-[#504132] shadow-[0_6px_16px_rgba(35,22,10,0.25)]',
+    wax:
+      'bg-[#faf3e6] dark:bg-[#2b221a] p-1.5 pb-6 rounded-xl border border-[#d9c5a3] dark:border-[#524232] shadow-[0_6px_18px_rgba(35,22,10,0.26)]',
+    stitched:
+      'bg-[#f5ead4] dark:bg-[#261f18] p-2 pb-6 rounded-md border border-dashed border-[#9c815a] dark:border-[#6e5942] shadow-[0_5px_16px_rgba(35,22,10,0.24)]',
+  };
+
   return (
     <motion.div
       initial={reducedMotion ? false : { opacity: 0, scale: 0.94, rotate: tilt }}
       animate={{ opacity: 1, scale: 1, rotate: tilt }}
       whileHover={reducedMotion ? undefined : { scale: 1.03, rotate: 0, zIndex: 20 }}
       transition={{ duration: 0.35, delay: Math.min(index * 0.05, 0.25) }}
-      className={cn(
-        'group relative bg-[#fbf6ec] dark:bg-[#2c241c] p-1.5 pb-6 rounded-sm shadow-[0_6px_18px_rgba(35,22,10,0.28)] border border-[#d6c4a5] dark:border-[#4a3c2d] min-h-0',
-        className,
-      )}
+      className={cn('group relative min-h-0', frameClasses[frameStyle], className)}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-1.5 left-3 h-2.5 w-7 -rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/85 shadow-sm z-10"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-1.5 right-3 h-2.5 w-7 rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/85 shadow-sm z-10"
-      />
+      {frameStyle === 'taped' && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-1.5 left-3 h-2.5 w-7 -rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/85 shadow-sm z-10"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-1.5 right-3 h-2.5 w-7 rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/85 shadow-sm z-10"
+          />
+        </>
+      )}
+
+      {frameStyle === 'corners' && (
+        <>
+          <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 h-2.5 w-2.5 border-t-2 border-l-2 border-[#4a3726] dark:border-[#c9b08e] z-10" />
+          <span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 h-2.5 w-2.5 border-t-2 border-r-2 border-[#4a3726] dark:border-[#c9b08e] z-10" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-5 left-1 h-2.5 w-2.5 border-b-2 border-l-2 border-[#4a3726] dark:border-[#c9b08e] z-10" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-5 right-1 h-2.5 w-2.5 border-b-2 border-r-2 border-[#4a3726] dark:border-[#c9b08e] z-10" />
+        </>
+      )}
+
+      {frameStyle === 'wax' && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-1 right-3 h-3.5 w-3.5 rounded-full bg-gradient-to-br from-rose-600 to-rose-900 shadow-sm border border-rose-300/40 z-10"
+        />
+      )}
 
       <button
         type="button"
@@ -277,7 +312,11 @@ function AgedPhotoPrint({
           e.stopPropagation();
           onOpenPhoto(item);
         }}
-        className="relative block h-full w-full overflow-hidden bg-stone-200 dark:bg-stone-800 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+        className={cn(
+          'relative block h-full w-full overflow-hidden bg-stone-200 dark:bg-stone-800 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700',
+          frameStyle === 'wax' && 'rounded-lg',
+          frameStyle === 'gold' && 'ring-1 ring-inset ring-black/20',
+        )}
         aria-label={`View photo ${item.fileName}`}
       >
         <ThumbImage
@@ -287,9 +326,21 @@ function AgedPhotoPrint({
         />
       </button>
 
-      <div className="absolute inset-x-1.5 bottom-1 flex items-center justify-between gap-1 text-[#5c4833] dark:text-[#d8c7b0]">
+      <div
+        className={cn(
+          'absolute inset-x-1.5 bottom-1 flex items-center justify-between gap-1',
+          frameStyle === 'gold' ? 'text-[#2b1d0c]' : 'text-[#5c4833] dark:text-[#d8c7b0]',
+        )}
+      >
         <span className="truncate font-romantic italic text-xs flex items-center gap-1">
-          {item.gps?.city && <MapPin className="h-2.5 w-2.5 shrink-0 text-rose-700/75 dark:text-rose-300/80" />}
+          {item.gps?.city && (
+            <MapPin
+              className={cn(
+                'h-2.5 w-2.5 shrink-0',
+                frameStyle === 'gold' ? 'text-rose-900' : 'text-rose-700/75 dark:text-rose-300/80',
+              )}
+            />
+          )}
           <span className="truncate">{formatPhotoCaption(item)}</span>
         </span>
       </div>
@@ -327,6 +378,7 @@ export function YearBookPhotoSpread({
   chapter,
   leftPageNumber,
   rightPageNumber,
+  side = 'both',
   chapterEyebrow,
   chapterSubtitle,
   onOpenPhoto,
@@ -338,6 +390,7 @@ export function YearBookPhotoSpread({
   chapter: YearBookChapter;
   leftPageNumber: number;
   rightPageNumber: number;
+  side?: 'both' | 'left' | 'right';
   chapterEyebrow?: string;
   chapterSubtitle?: string;
   onOpenPhoto: (item: MediaFileItem) => void;
@@ -346,6 +399,8 @@ export function YearBookPhotoSpread({
   onNextPage?: () => void;
 }) {
   const reducedMotion = useReducedMotion();
+  const frameFor = (slotIdx: number): FrameStyle =>
+    FRAME_STYLES[(Math.abs(year) + chapter.month + slotIdx) % FRAME_STYLES.length];
 
   const items = chapter.items;
   const template = getTemplateForMonth(year, chapter.month);
@@ -364,6 +419,7 @@ export function YearBookPhotoSpread({
               item={leftItems[0]}
               index={0}
               tilt={template.leftSlots[0].tilt}
+              frameStyle={frameFor(0)}
               onOpenPhoto={onOpenPhoto}
               onToggleFavorite={onToggleFavorite}
               reducedMotion={reducedMotion}
@@ -385,6 +441,7 @@ export function YearBookPhotoSpread({
               item={item}
               index={i}
               tilt={slot.tilt}
+              frameStyle={frameFor(i)}
               onOpenPhoto={onOpenPhoto}
               onToggleFavorite={onToggleFavorite}
               reducedMotion={reducedMotion}
@@ -418,6 +475,7 @@ export function YearBookPhotoSpread({
               item={rightItems[0]}
               index={2}
               tilt={template.rightSlots[0].tilt}
+              frameStyle={frameFor(2)}
               onOpenPhoto={onOpenPhoto}
               onToggleFavorite={onToggleFavorite}
               reducedMotion={reducedMotion}
@@ -435,6 +493,7 @@ export function YearBookPhotoSpread({
             item={rightItems[0]}
             index={2}
             tilt={1.6}
+            frameStyle={frameFor(2)}
             onOpenPhoto={onOpenPhoto}
             onToggleFavorite={onToggleFavorite}
             reducedMotion={reducedMotion}
@@ -445,6 +504,7 @@ export function YearBookPhotoSpread({
             item={rightItems[1]}
             index={3}
             tilt={-1.5}
+            frameStyle={frameFor(3)}
             onOpenPhoto={onOpenPhoto}
             onToggleFavorite={onToggleFavorite}
             reducedMotion={reducedMotion}
@@ -464,6 +524,7 @@ export function YearBookPhotoSpread({
               item={item}
               index={i + 2}
               tilt={slot.tilt}
+              frameStyle={frameFor(i + 2)}
               onOpenPhoto={onOpenPhoto}
               onToggleFavorite={onToggleFavorite}
               reducedMotion={reducedMotion}
@@ -477,18 +538,24 @@ export function YearBookPhotoSpread({
   };
 
   return (
-    <div className="relative grid md:h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6] md:overflow-hidden">
+    <div
+      className={cn(
+        'relative grid h-full w-full divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6] overflow-hidden',
+        side === 'both' ? 'grid-cols-1 md:grid-cols-2 md:divide-x' : 'grid-cols-1',
+      )}
+    >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-2.5 sm:inset-3.5 border border-[#bfa882]/45 dark:border-[#63513d]/45 rounded-lg"
       />
 
       {/* LEFT PAGE (Click background to turn to previous page) */}
+      {(side === 'both' || side === 'left') && (
       <div
         onClick={onPrevPage}
         title={onPrevPage ? 'Click left page for previous spread' : undefined}
         className={cn(
-          'relative flex flex-col justify-between p-4 sm:p-6 min-h-[420px] md:min-h-0 overflow-hidden',
+          'relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden',
           onPrevPage && 'cursor-pointer',
         )}
       >
@@ -513,13 +580,15 @@ export function YearBookPhotoSpread({
           <span>— {leftPageNumber} —</span>
         </div>
       </div>
+      )}
 
       {/* RIGHT PAGE (Click background to turn to next page) */}
+      {(side === 'both' || side === 'right') && (
       <div
         onClick={onNextPage}
         title={onNextPage ? 'Click right page for next spread' : undefined}
         className={cn(
-          'relative flex flex-col justify-between p-4 sm:p-6 min-h-[420px] md:min-h-0 overflow-hidden',
+          'relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden',
           onNextPage && 'cursor-pointer',
         )}
       >
@@ -530,6 +599,7 @@ export function YearBookPhotoSpread({
           <span>— {rightPageNumber} —</span>
         </div>
       </div>
+      )}
     </div>
   );
 }

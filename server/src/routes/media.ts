@@ -803,11 +803,68 @@ router.get('/year-book', async (req, res, next) => {
           })
             .select(MEDIA_LIST_PROJECTION)
             .sort({ captureDate: 1, _id: 1 })
-            .limit(6)
+            .limit(60)
             .lean(),
         ),
       ),
     ]);
+
+    const pickDiverseMonthPhotos = <T extends { _id: unknown; driveFileId?: string; fileName?: string; captureDate: Date }>(
+      docs: T[],
+      target = 5,
+    ): T[] => {
+      if (docs.length === 0) return [];
+      const seenDrive = new Set<string>();
+      const seenNames = new Set<string>();
+      const uniqueDocs = docs.filter((d) => {
+        const dfId = d.driveFileId ? String(d.driveFileId) : String(d._id);
+        const fn = (d.fileName || '').toLowerCase();
+        if (seenDrive.has(dfId) || (fn && seenNames.has(fn))) return false;
+        seenDrive.add(dfId);
+        if (fn) seenNames.add(fn);
+        return true;
+      });
+      if (uniqueDocs.length <= target) return uniqueDocs;
+
+      // First pass: pick evenly across distinct calendar days
+      const byDay = new Map<string, T[]>();
+      for (const d of uniqueDocs) {
+        const dayKey = new Date(d.captureDate).toISOString().slice(0, 10);
+        const arr = byDay.get(dayKey) || [];
+        arr.push(d);
+        byDay.set(dayKey, arr);
+      }
+      const picked: T[] = [];
+      const pickedIds = new Set<string>();
+      const days = Array.from(byDay.values());
+      if (days.length >= target) {
+        for (let i = 0; i < target; i++) {
+          const dayBucket = days[Math.floor((i * days.length) / target)];
+          const candidate = dayBucket[Math.floor(dayBucket.length / 2)];
+          picked.push(candidate);
+          pickedIds.add(String(candidate._id));
+        }
+        return picked;
+      }
+
+      // Fewer than `target` distinct days: take 1 per day first, then space out remaining by time
+      for (const dayBucket of days) {
+        const candidate = dayBucket[0];
+        picked.push(candidate);
+        pickedIds.add(String(candidate._id));
+      }
+      const remaining = uniqueDocs.filter((d) => !pickedIds.has(String(d._id)));
+      const need = target - picked.length;
+      for (let i = 0; i < need && remaining.length > 0; i++) {
+        const idx = Math.min(remaining.length - 1, Math.floor(((i + 0.5) * remaining.length) / need));
+        const candidate = remaining[idx];
+        if (!pickedIds.has(String(candidate._id))) {
+          picked.push(candidate);
+          pickedIds.add(String(candidate._id));
+        }
+      }
+      return picked.sort((a, b) => new Date(a.captureDate).getTime() - new Date(b.captureDate).getTime());
+    };
 
     const facet = aggResult[0] ?? {};
     const totals = facet.totals?.[0] ?? { totalCount: 0, imageCount: 0, videoCount: 0 };
@@ -825,7 +882,9 @@ router.get('/year-book', async (req, res, next) => {
         month: idx + 1,
         label: MEMORY_MONTH_NAMES[idx],
         totalInMonth: monthCountMap.get(idx + 1) ?? docs.length,
-        items: docs.map((doc) => serializeMedia(doc, favoriteSet, folderNameMap)),
+        items: pickDiverseMonthPhotos(docs, 5).map((doc) =>
+          serializeMedia(doc, favoriteSet, folderNameMap),
+        ),
       }))
       .filter((ch) => ch.items.length > 0);
 

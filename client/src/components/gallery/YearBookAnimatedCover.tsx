@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 
 const COVER_THEMES = [
   {
-    bg: 'from-[#3b1520] via-[#280e16] to-[#17080d]',
+    bg: 'from-[#4a1826] via-[#2f0f19] to-[#1a070d]',
     accent: 'text-amber-200',
     stroke: '#f3d08a',
     glow: 'bg-rose-500/20',
@@ -12,28 +12,76 @@ const COVER_THEMES = [
     subtitle: 'Chapters of Gold & Rose',
   },
   {
-    bg: 'from-[#162238] via-[#0f1729] to-[#080d18]',
+    bg: 'from-[#162742] via-[#0e1a2e] to-[#080e1a]',
     accent: 'text-amber-100',
     stroke: '#e8c987',
-    glow: 'bg-sky-400/15',
+    glow: 'bg-sky-400/20',
     seal: 'from-amber-700 to-amber-900',
     subtitle: 'Starlit Moments & Memories',
   },
   {
-    bg: 'from-[#1b2e24] via-[#122019] to-[#0a130e]',
+    bg: 'from-[#1a3428] via-[#10221a] to-[#08130e]',
     accent: 'text-amber-200',
     stroke: '#dfc07c',
-    glow: 'bg-emerald-400/15',
+    glow: 'bg-emerald-400/20',
     seal: 'from-rose-800 to-rose-950',
     subtitle: 'Pressed Leaves & Sunlight',
   },
   {
-    bg: 'from-[#2e1b36] via-[#1f1225] to-[#120a16]',
+    bg: 'from-[#361c42] via-[#23112b] to-[#130818]',
     accent: 'text-rose-200',
     stroke: '#f0c4b8',
-    glow: 'bg-fuchsia-400/15',
+    glow: 'bg-fuchsia-400/20',
     seal: 'from-amber-700 to-rose-900',
     subtitle: 'Twilight Tales & Laughter',
+  },
+  {
+    bg: 'from-[#522719] via-[#36180f] to-[#1d0b06]',
+    accent: 'text-amber-200',
+    stroke: '#f4ce92',
+    glow: 'bg-orange-400/20',
+    seal: 'from-rose-700 to-amber-900',
+    subtitle: 'Warm Terracotta Evenings',
+  },
+  {
+    bg: 'from-[#13333b] via-[#0c2126] to-[#061215]',
+    accent: 'text-amber-100',
+    stroke: '#d9c58f',
+    glow: 'bg-teal-400/20',
+    seal: 'from-amber-600 to-teal-900',
+    subtitle: 'Ocean Breeze & Horizons',
+  },
+  {
+    bg: 'from-[#452438] via-[#2c1523] to-[#180a13]',
+    accent: 'text-pink-100',
+    stroke: '#f2c6ce',
+    glow: 'bg-pink-400/20',
+    seal: 'from-rose-600 to-rose-900',
+    subtitle: 'Dusty Mauve & Letters',
+  },
+  {
+    bg: 'from-[#362619] via-[#22170f] to-[#120b06]',
+    accent: 'text-amber-200',
+    stroke: '#ebd094',
+    glow: 'bg-amber-400/20',
+    seal: 'from-amber-700 to-amber-950',
+    subtitle: 'Espresso & Vintage Ink',
+  },
+  {
+    bg: 'from-[#5c1622] via-[#3d0d16] to-[#21050a]',
+    accent: 'text-rose-100',
+    stroke: '#f5cfa0',
+    glow: 'bg-red-500/20',
+    seal: 'from-amber-600 to-red-900',
+    subtitle: 'Crimson Velvet Keepsake',
+  },
+  {
+    bg: 'from-[#232247] via-[#161530] to-[#0b0a1a]',
+    accent: 'text-indigo-100',
+    stroke: '#e8d09e',
+    glow: 'bg-indigo-400/20',
+    seal: 'from-rose-700 to-indigo-950',
+    subtitle: 'Midnight Indigo & Stars',
   },
 ];
 
@@ -50,6 +98,7 @@ export function YearBookAnimatedCover({
   count,
   title,
   subtitle,
+  colorIndex,
   compact = false,
   className,
 }: {
@@ -57,13 +106,17 @@ export function YearBookAnimatedCover({
   count: number;
   title?: string;
   subtitle?: string;
+  colorIndex?: number;
   compact?: boolean;
   className?: string;
 }) {
   const reducedMotion = useReducedMotion();
-  const seed = title
-    ? title.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
-    : Math.abs(year);
+  const seed =
+    colorIndex !== undefined
+      ? Math.abs(colorIndex)
+      : title
+        ? title.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
+        : Math.abs(year);
   const theme = COVER_THEMES[seed % COVER_THEMES.length];
 
   return (

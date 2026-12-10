@@ -5,18 +5,18 @@ import { cn } from '@/lib/utils';
 import type { YearBookChapter, YearBookStats } from './yearBookTypes';
 
 const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
   'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
 function useAnimatedCounter(target: number, reducedMotion: boolean | null, durationMs = 900): number {
@@ -46,11 +46,13 @@ export function YearBookGraphicalSpread({
   year,
   stats,
   chapters,
+  side = 'both',
   onJumpToMonth,
 }: {
   year: number;
   stats: YearBookStats;
   chapters: YearBookChapter[];
+  side?: 'both' | 'left' | 'right';
   onJumpToMonth: (month: number) => void;
 }) {
   const reducedMotion = useReducedMotion();
@@ -62,7 +64,12 @@ export function YearBookGraphicalSpread({
   );
 
   return (
-    <div className="relative grid h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6]">
+    <div
+      className={cn(
+        'relative grid h-full w-full divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6] overflow-hidden',
+        side === 'both' ? 'grid-cols-1 md:grid-cols-2 md:divide-x' : 'grid-cols-1',
+      )}
+    >
       {/* Ornate aged-book inner border */}
       <div
         aria-hidden="true"
@@ -70,7 +77,8 @@ export function YearBookGraphicalSpread({
       />
 
       {/* LEFT PAGE: Romantic Dedication, Total Memories & Places */}
-      <div className="relative flex flex-col justify-between overflow-hidden p-5 sm:p-8">
+      {(side === 'both' || side === 'left') && (
+      <div className="relative flex flex-col justify-between overflow-hidden p-5 sm:p-8 min-h-0">
         {!reducedMotion && (
           <motion.div
             aria-hidden="true"
@@ -145,14 +153,16 @@ export function YearBookGraphicalSpread({
           )}
         </div>
 
-        <div className="relative z-10 mt-4 flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-2 border-t border-[#bfa882]/40 dark:border-[#5e4d3a]/50">
+        <div className="relative z-10 mt-4 flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-2 border-t border-[#bfa882]/40 dark:border-[#5e4d3a]/50 shrink-0">
           <span>Dedicated to us</span>
           <span>— 1 —</span>
         </div>
       </div>
+      )}
 
       {/* RIGHT PAGE: Animated Romantic 12-Month Constellation / Chapter Index */}
-      <div className="relative flex flex-col justify-between p-5 sm:p-8 overflow-hidden">
+      {(side === 'both' || side === 'right') && (
+      <div className="relative flex flex-col justify-between p-5 sm:p-8 overflow-hidden min-h-0">
         <div className="relative z-10 space-y-4 flex-1 flex flex-col">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#8a6d4b] dark:text-[#b89b78]">
@@ -234,11 +244,12 @@ export function YearBookGraphicalSpread({
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-2 border-t border-[#bfa882]/40 dark:border-[#5e4d3a]/50">
+        <div className="mt-4 flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-2 border-t border-[#bfa882]/40 dark:border-[#5e4d3a]/50 shrink-0">
           <span>Turn the page to begin</span>
           <span>— 2 —</span>
         </div>
       </div>
+      )}
     </div>
   );
 }

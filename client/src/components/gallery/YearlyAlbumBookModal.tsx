@@ -45,8 +45,8 @@ export interface CustomAlbumBookInput {
 
 type SpreadEntry =
   | { kind: 'cover'; key: string; label: string }
-  | { kind: 'graphical'; key: string; label: string }
-  | { kind: 'chapter'; key: string; label: string; chapterIndex: number }
+  | { kind: 'graphical'; key: string; label: string; side: 'both' | 'left' | 'right' }
+  | { kind: 'chapter'; key: string; label: string; chapterIndex: number; side: 'both' | 'left' | 'right' }
   | { kind: 'back'; key: string; label: string };
 
 export function YearlyAlbumBookModal({
@@ -75,10 +75,20 @@ export function YearlyAlbumBookModal({
     ? customAlbum.title.split('').reduce((a, c) => a + c.charCodeAt(0), 0)
     : (album?.year ?? 2025);
 
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false,
+  );
   const [spreadIndex, setSpreadIndex] = useState(0);
   const [flipLeaf, setFlipLeaf] = useState<{ id: number; dir: 1 | -1 } | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = () => setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     setSpreadIndex(0);
@@ -156,20 +166,43 @@ export function YearlyAlbumBookModal({
     const list: SpreadEntry[] = [{ kind: 'cover', key: `cover-${bookKey}`, label: 'Cover' }];
     if (bookData) {
       if (!isCustom) {
-        list.push({ kind: 'graphical', key: `graph-${bookKey}`, label: 'Our Story' });
+        if (isMobile) {
+          list.push({ kind: 'graphical', key: `graph-l-${bookKey}`, label: 'Prologue', side: 'left' });
+          list.push({ kind: 'graphical', key: `graph-r-${bookKey}`, label: 'Chapters', side: 'right' });
+        } else {
+          list.push({ kind: 'graphical', key: `graph-${bookKey}`, label: 'Our Story', side: 'both' });
+        }
       }
       bookData.chapters.forEach((ch, idx) => {
-        list.push({
-          kind: 'chapter',
-          key: `ch-${bookKey}-${idx}`,
-          label: ch.label,
-          chapterIndex: idx,
-        });
+        if (isMobile) {
+          list.push({
+            kind: 'chapter',
+            key: `ch-l-${bookKey}-${idx}`,
+            label: `${ch.label} (1)`,
+            chapterIndex: idx,
+            side: 'left',
+          });
+          list.push({
+            kind: 'chapter',
+            key: `ch-r-${bookKey}-${idx}`,
+            label: `${ch.label} (2)`,
+            chapterIndex: idx,
+            side: 'right',
+          });
+        } else {
+          list.push({
+            kind: 'chapter',
+            key: `ch-${bookKey}-${idx}`,
+            label: ch.label,
+            chapterIndex: idx,
+            side: 'both',
+          });
+        }
       });
       list.push({ kind: 'back', key: `back-${bookKey}`, label: 'Summary' });
     }
     return list;
-  }, [bookKey, bookData, isCustom]);
+  }, [bookKey, bookData, isCustom, isMobile]);
 
   const currentSpread = spreads[spreadIndex] ?? spreads[0];
   const canPrev = spreadIndex > 0;
@@ -405,10 +438,10 @@ export function YearlyAlbumBookModal({
             currentSpread.kind === 'cover' || currentSpread.kind === 'back' ? 'max-w-xl' : 'max-w-[1600px]',
           )}
         >
-          {/* Base Book Spread (always mounted underneath — never blank!) */}
+          {/* Base Book Spread (always mounted underneath — zero scroll on all devices!) */}
           <div
             className={cn(
-              'relative w-full h-full overflow-y-auto md:overflow-hidden rounded-2xl sm:rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)]',
+              'relative w-full h-full overflow-hidden rounded-2xl sm:rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)]',
               currentSpread.kind === 'cover' || currentSpread.kind === 'back'
                 ? 'border border-amber-200/20 bg-zinc-900 text-white'
                 : 'border-[6px] border-[#3d2518] dark:border-[#2a1a11] bg-[#f4ebd9] dark:bg-[#211b15] text-foreground',
@@ -444,12 +477,7 @@ export function YearlyAlbumBookModal({
                 />
 
                 <div className="absolute inset-x-0 bottom-7 z-20 flex justify-center px-6">
-                  {isLoading ? (
-                    <div className="inline-flex items-center gap-2 rounded-full bg-black/50 backdrop-blur-md border border-amber-200/25 px-5 py-2.5 text-sm text-amber-100">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Preparing aged pages...</span>
-                    </div>
-                  ) : isError ? (
+                  {isError ? (
                     <Button
                       type="button"
                       variant="secondary"
@@ -465,6 +493,7 @@ export function YearlyAlbumBookModal({
                     <Button
                       type="button"
                       size="lg"
+                      disabled={isLoading}
                       onClick={(e) => {
                         e.stopPropagation();
                         goNext();
@@ -472,7 +501,11 @@ export function YearlyAlbumBookModal({
                       className="rounded-full bg-amber-100 text-zinc-950 hover:bg-white font-semibold shadow-xl border border-amber-200/50"
                     >
                       <span>Open Book</span>
-                      <ArrowRight className="h-4 w-4" />
+                      {isLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ArrowRight className="h-4 w-4" />
+                      )}
                     </Button>
                   )}
                 </div>
@@ -500,6 +533,7 @@ export function YearlyAlbumBookModal({
                   year={bookSeed}
                   stats={bookData.stats}
                   chapters={bookData.chapters}
+                  side={currentSpread.side}
                   onJumpToMonth={jumpToMonth}
                 />
               </div>
@@ -511,6 +545,7 @@ export function YearlyAlbumBookModal({
                 chapter={bookData.chapters[currentSpread.chapterIndex]}
                 leftPageNumber={currentSpread.chapterIndex * 2 + (isCustom ? 1 : 3)}
                 rightPageNumber={currentSpread.chapterIndex * 2 + (isCustom ? 2 : 4)}
+                side={currentSpread.side}
                 chapterEyebrow={customAlbum ? customAlbum.title : undefined}
                 chapterSubtitle={customAlbum ? 'Keepsake Album' : undefined}
                 onOpenPhoto={(item) => {
@@ -598,11 +633,19 @@ export function YearlyAlbumBookModal({
                 onAnimationComplete={() => setFlipLeaf(null)}
                 style={{
                   transformStyle: 'preserve-3d',
-                  transformOrigin: flipLeaf.dir > 0 ? 'left center' : 'right center',
+                  transformOrigin: isMobile
+                    ? 'left center'
+                    : flipLeaf.dir > 0
+                      ? 'left center'
+                      : 'right center',
                 }}
                 className={cn(
-                  'pointer-events-none hidden md:block absolute inset-y-1.5 w-[calc(50%-6px)] z-40',
-                  flipLeaf.dir > 0 ? 'left-1/2' : 'right-1/2',
+                  'pointer-events-none absolute inset-y-1.5 z-40',
+                  isMobile
+                    ? 'inset-x-1.5'
+                    : flipLeaf.dir > 0
+                      ? 'left-1/2 w-[calc(50%-6px)]'
+                      : 'right-1/2 w-[calc(50%-6px)]',
                 )}
               >
                 {/* Front of turning leaf */}

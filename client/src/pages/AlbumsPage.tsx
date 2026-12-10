@@ -195,6 +195,7 @@ export function AlbumsPage() {
                     year={titleSeed}
                     count={album.itemCount}
                     title={album.title}
+                    colorIndex={idx}
                     compact
                   />
                   <div className="absolute bottom-2.5 inset-x-0 flex justify-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">

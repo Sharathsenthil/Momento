@@ -103,7 +103,7 @@ export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
 
                     {/* Hardcover body with unique animated illustrated cover */}
                     <div className="relative h-full w-full overflow-hidden rounded-r-xl rounded-l-[4px] border border-amber-200/20 shadow-md group-hover:romantic-glow transition-shadow duration-300">
-                      <YearBookAnimatedCover year={yr.year} count={yr.count} compact />
+                      <YearBookAnimatedCover year={yr.year} count={yr.count} colorIndex={idx} compact />
                     </div>
                   </motion.button>
                 ))}
