@@ -349,31 +349,23 @@ export function YearlyAlbumBookModal({
     },
   });
 
-  // Preload all book page thumbnails as soon as the book opens so every page is ready before turning
+  // Preload only the immediate next spread (with img.decode) so bandwidth isn't wasted on far-away pages
   useEffect(() => {
-    if (allBookPhotos.length === 0) return;
-    let cancelled = false;
-    const batchSize = 12;
-    let cursor = 0;
-
-    const preloadNextBatch = () => {
-      if (cancelled || cursor >= allBookPhotos.length) return;
-      const slice = allBookPhotos.slice(cursor, cursor + batchSize);
-      cursor += batchSize;
-      slice.forEach((item) => {
-        const img = new Image();
-        img.src = `/api/media/${item.id}/thumbnail`;
-      });
-      if (cursor < allBookPhotos.length) {
-        window.setTimeout(preloadNextBatch, 120);
+    if (!mergedBookData) return;
+    const targets = spreadIndex === 0 ? [spreads[1], spreads[2]] : [spreads[spreadIndex + 1]];
+    targets.forEach((sp) => {
+      if (sp?.kind === 'chapter') {
+        const ch = mergedBookData.chapters[sp.chapterIndex];
+        ch?.items.forEach((item) => {
+          const img = new Image();
+          img.src = `/api/media/${item.id}/thumbnail`;
+          if (typeof img.decode === 'function') {
+            void img.decode().catch(() => {});
+          }
+        });
       }
-    };
-
-    preloadNextBatch();
-    return () => {
-      cancelled = true;
-    };
-  }, [allBookPhotos]);
+    });
+  }, [spreadIndex, spreads, mergedBookData]);
 
   useEffect(() => {
     if (viewerIndex !== null) return;
