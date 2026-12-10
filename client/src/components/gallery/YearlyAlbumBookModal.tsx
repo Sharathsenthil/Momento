@@ -48,6 +48,7 @@ export interface CustomAlbumBookInput {
   title: string;
   description?: string;
   itemCount: number;
+  colorIndex?: number;
 }
 
 type SpreadEntry =
@@ -657,6 +658,7 @@ export function YearlyAlbumBookModal({
                   count={bookCount}
                   title={customAlbum?.title}
                   subtitle={customAlbum?.description}
+                  colorIndex={customAlbum?.colorIndex ?? album?.colorIndex}
                 />
 
                 <div className="absolute inset-x-0 bottom-7 z-20 flex justify-center px-6">
@@ -746,6 +748,7 @@ export function YearlyAlbumBookModal({
                     year={bookSeed}
                     count={bookCount}
                     title={customAlbum?.title}
+                    colorIndex={customAlbum?.colorIndex ?? album?.colorIndex}
                     isBackCover
                   />
                 </div>

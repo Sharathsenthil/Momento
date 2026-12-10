@@ -5,6 +5,7 @@ export interface YearAlbumSummary {
   count: number;
   coverId: string;
   previewIds?: string[];
+  colorIndex?: number;
 }
 
 export interface YearBookStats {

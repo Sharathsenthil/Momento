@@ -117,12 +117,15 @@ export const YearlyAlbumsShelf = memo(function YearlyAlbumsShelf({
                             type="button"
                             onClick={(e) => {
                               const r = e.currentTarget.getBoundingClientRect();
-                              onOpenYear(yr, {
-                                left: r.left,
-                                top: r.top,
-                                width: r.width,
-                                height: r.height,
-                              });
+                              onOpenYear(
+                                { ...yr, colorIndex: globalIdx },
+                                {
+                                  left: r.left,
+                                  top: r.top,
+                                  width: r.width,
+                                  height: r.height,
+                                },
+                              );
                             }}
                             initial={reducedMotion ? false : { opacity: 0, y: 14, rotate: lean }}
                             animate={{ opacity: 1, y: 0, rotate: lean }}

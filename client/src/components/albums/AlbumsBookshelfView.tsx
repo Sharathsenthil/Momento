@@ -139,6 +139,7 @@ export function AlbumsBookshelfView({
                               title: album.title,
                               description: album.description,
                               itemCount: album.itemCount,
+                              colorIndex: globalIdx,
                             },
                             { left: r.left, top: r.top, width: r.width, height: r.height },
                           );
