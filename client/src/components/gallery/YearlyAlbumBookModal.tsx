@@ -97,6 +97,13 @@ export function YearlyAlbumBookModal({
     setAutoPlay(false);
   }, [bookKey]);
 
+  // Safety cleanup so flipLeaf can never remain stuck over a page
+  useEffect(() => {
+    if (!flipLeaf) return;
+    const timer = window.setTimeout(() => setFlipLeaf(null), 620);
+    return () => window.clearTimeout(timer);
+  }, [flipLeaf]);
+
   const yearBookQuery = useQuery({
     queryKey: ['year-book', album?.year, activeSpaceId],
     enabled: !isCustom && Boolean(album),
@@ -655,9 +662,16 @@ export function YearlyAlbumBookModal({
             <motion.div
               key={flipLeaf.id}
               aria-hidden="true"
-              initial={{ rotateY: 0 }}
-              animate={{ rotateY: flipLeaf.dir > 0 ? -180 : 180 }}
-              transition={{ duration: 0.58, ease: [0.32, 0.72, 0.24, 1] }}
+              initial={{ rotateY: 0, opacity: 1 }}
+              animate={{
+                rotateY: flipLeaf.dir > 0 ? -180 : 180,
+                opacity: [1, 1, 1, 0],
+              }}
+              transition={{
+                duration: 0.56,
+                times: [0, 0.7, 0.88, 1],
+                ease: [0.32, 0.72, 0.24, 1],
+              }}
               onAnimationComplete={() => setFlipLeaf(null)}
               style={{
                 transformStyle: 'preserve-3d',
