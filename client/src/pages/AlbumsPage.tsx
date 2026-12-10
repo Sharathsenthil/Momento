@@ -1,12 +1,14 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderOpen, Loader2, Plus } from 'lucide-react';
 import { AlbumsBookshelfView, type BookOriginRect } from '@/components/albums/AlbumsBookshelfView';
 import type { CustomAlbumBookInput } from '@/components/gallery/YearlyAlbumBookModal';
 
+import { preloadBookModal } from '@/components/gallery/preloadBookModal';
+
 const YearlyAlbumBookModal = lazy(() =>
-  import('@/components/gallery/YearlyAlbumBookModal').then((m) => ({
+  preloadBookModal().then((m) => ({
     default: m.YearlyAlbumBookModal,
   })),
 );
@@ -34,6 +36,10 @@ interface AlbumCard {
 }
 
 export function AlbumsPage() {
+  useEffect(() => {
+    void preloadBookModal();
+  }, []);
+
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { activeSpaceId, activeSpace } = useSpace();

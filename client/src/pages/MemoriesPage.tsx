@@ -1,10 +1,12 @@
-import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BookOriginRect } from '@/components/gallery/YearlyAlbumBookModal';
 import type { YearAlbumSummary } from '@/components/gallery/yearBookTypes';
 
+import { preloadBookModal } from '@/components/gallery/preloadBookModal';
+
 const YearlyAlbumBookModal = lazy(() =>
-  import('@/components/gallery/YearlyAlbumBookModal').then((m) => ({
+  preloadBookModal().then((m) => ({
     default: m.YearlyAlbumBookModal,
   })),
 );
@@ -36,6 +38,10 @@ type ActiveStory =
   | { kind: 'memory'; memory: MemoryCardData };
 
 export function MemoriesPage() {
+  useEffect(() => {
+    void preloadBookModal();
+  }, []);
+
   const queryClient = useQueryClient();
   const { activeSpaceId, activeSpace } = useSpace();
   const now = useMemo(() => new Date(), []);

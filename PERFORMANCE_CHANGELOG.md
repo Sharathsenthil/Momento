@@ -173,3 +173,7 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 ---
 
 <!-- Add new change sets below this line -->
+
+## Book modal chunk preload (fix: animations missing after reload)
+- After a page reload the lazy `YearlyAlbumBookModal` chunk was fetched and parsed on the first click, so the pop-out and page-turn animations were skipped or janky. Added `components/gallery/preloadBookModal.ts` (single shared import promise); `MemoriesPage` and `AlbumsPage` now start it on mount and their `lazy()` wrappers reuse it.
+- **Not verified in a browser** — please reload and click a book to confirm.
