@@ -187,3 +187,8 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 - Pop-out from the shelf uses a spring (slight overshoot + settle); fly-back keeps the timed ease.
 - Turning page bends (skewY/scaleX keyframes), front/back faces darken and brighten as the page lifts and lands, and a shadow is cast onto the page being covered. All transform/opacity only (compositor-friendly), no extra DOM beyond three small overlays during a turn.
 - **Not verified in a browser.**
+
+## Page turn waits for photos + sakura Love theme scene
+- **Fix (3D turn missing after reload):** after a reload the next spread's thumbnails weren't loaded, so the turning leaf showed blank pages and the turn looked skipped. `bookImagePreload.ts` fetches + decodes thumbnails (retained, capped at 80); `goToSpread` now waits for the destination photos (max 2.5 s, "Open Book" shows a spinner meanwhile) before starting the turn. Book data arrival also preloads the first three spreads.
+- **Love theme:** `LoveThemeAtmosphere` adds a static SVG sakura tree (about 300 `<use>` blossoms, bottom-left, hidden below `md`) and falling petals (18, half on mobile), animated with transform/opacity only; hearts and orbs unchanged; still disabled under reduced motion.
+- **Not verified in a browser.**

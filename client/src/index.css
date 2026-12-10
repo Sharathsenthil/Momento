@@ -171,3 +171,29 @@
     transform: scale(1.04);
   }
 }
+
+/* Love theme: sakura petals + gentle tree sway (transform/opacity only) */
+.love-petal {
+  width: 13px;
+  height: 10px;
+  border-radius: 90% 0 90% 0;
+  background: linear-gradient(135deg, #ffe3ec, #ffa9c3);
+  opacity: 0.85;
+  will-change: transform;
+  animation: love-petal-fall linear infinite;
+}
+@keyframes love-petal-fall {
+  0% { transform: translate3d(0, -5vh, 0) rotate(0deg) rotateX(0deg); }
+  35% { transform: translate3d(-70px, 35vh, 0) rotate(160deg) rotateX(180deg); }
+  70% { transform: translate3d(40px, 75vh, 0) rotate(330deg) rotateX(360deg); }
+  100% { transform: translate3d(-40px, 108vh, 0) rotate(520deg) rotateX(540deg); }
+}
+.love-sakura-tree {
+  transform-origin: 20% 100%;
+  will-change: transform;
+  animation: love-tree-sway 7s ease-in-out infinite alternate;
+}
+@keyframes love-tree-sway {
+  from { transform: rotate(-0.35deg); }
+  to { transform: rotate(0.45deg); }
+}

@@ -22,6 +22,7 @@ import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
+import { preloadThumb, thumbsReady, whenThumbsReady } from './bookImagePreload';
 import { YearBookAnimatedCover } from './YearBookAnimatedCover';
 import { YearBookGraphicalSpread } from './YearBookGraphicalSpread';
 import { YearBookPhotoSpread } from './YearBookPhotoSpread';
@@ -273,18 +274,47 @@ export function YearlyAlbumBookModal({
   const canPrev = spreadIndex > 0;
   const canNext = spreadIndex < spreads.length - 1;
 
+  const turningRef = useRef(false);
+  const [isPreparing, setIsPreparing] = useState(false);
+
+  const spreadPhotoIds = useCallback(
+    (idx: number): string[] => {
+      const sp = spreads[idx];
+      if (!mergedBookData || sp?.kind !== 'chapter') return [];
+      return mergedBookData.chapters[sp.chapterIndex]?.items.map((i) => i.id) ?? [];
+    },
+    [spreads, mergedBookData],
+  );
+
   const goToSpread = useCallback(
     (nextIdx: number) => {
       if (nextIdx < 0 || nextIdx >= spreads.length || nextIdx === spreadIndex) return;
+      if (turningRef.current) return;
       const dir: 1 | -1 = nextIdx > spreadIndex ? 1 : -1;
-      if (!reducedMotion) {
-        setTurnState({ id: Date.now(), fromIdx: spreadIndex, toIdx: nextIdx, dir });
-      } else {
-        setTurnState(null);
+      const commit = () => {
+        if (!reducedMotion) {
+          setTurnState({ id: Date.now(), fromIdx: spreadIndex, toIdx: nextIdx, dir });
+        } else {
+          setTurnState(null);
+        }
+        setSpreadIndex(nextIdx);
+      };
+      // Make sure the destination photos are decoded BEFORE the page turns; otherwise, after a reload
+      // (cold cache), the turning leaf shows blank pages and the 3D turn looks like it never happened.
+      const ids = spreadPhotoIds(nextIdx);
+      if (reducedMotion || thumbsReady(ids)) {
+        commit();
+        return;
       }
-      setSpreadIndex(nextIdx);
+      turningRef.current = true;
+      setIsPreparing(true);
+      void whenThumbsReady(ids, 2500).then(() => {
+        turningRef.current = false;
+        setIsPreparing(false);
+        commit();
+      });
     },
-    [spreads.length, spreadIndex, reducedMotion],
+    [spreads.length, spreadIndex, reducedMotion, spreadPhotoIds],
   );
 
   const goNext = useCallback(() => {
@@ -349,23 +379,12 @@ export function YearlyAlbumBookModal({
     },
   });
 
-  // Preload only the immediate next spread (with img.decode) so bandwidth isn't wasted on far-away pages
+  // Preload + decode the upcoming spread(s) as soon as book data arrives, so the first turn is never blank
   useEffect(() => {
     if (!mergedBookData) return;
-    const targets = spreadIndex === 0 ? [spreads[1], spreads[2]] : [spreads[spreadIndex + 1]];
-    targets.forEach((sp) => {
-      if (sp?.kind === 'chapter') {
-        const ch = mergedBookData.chapters[sp.chapterIndex];
-        ch?.items.forEach((item) => {
-          const img = new Image();
-          img.src = `/api/media/${item.id}/thumbnail`;
-          if (typeof img.decode === 'function') {
-            void img.decode().catch(() => {});
-          }
-        });
-      }
-    });
-  }, [spreadIndex, spreads, mergedBookData]);
+    const targets = spreadIndex === 0 ? [1, 2, 3] : [spreadIndex + 1];
+    targets.forEach((idx) => spreadPhotoIds(idx).forEach((id) => void preloadThumb(id)));
+  }, [spreadIndex, mergedBookData, spreadPhotoIds]);
 
   useEffect(() => {
     if (viewerIndex !== null) return;
@@ -691,7 +710,7 @@ export function YearlyAlbumBookModal({
                     <Button
                       type="button"
                       size="lg"
-                      disabled={isLoading}
+                      disabled={isLoading || isPreparing}
                       onClick={(e) => {
                         e.stopPropagation();
                         goNext();
@@ -699,7 +718,7 @@ export function YearlyAlbumBookModal({
                       className="rounded-full bg-amber-100 text-zinc-950 hover:bg-white font-semibold shadow-xl border border-amber-200/50"
                     >
                       <span>Open Book</span>
-                      {isLoading ? (
+                      {isLoading || isPreparing ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <ArrowRight className="h-4 w-4" />
