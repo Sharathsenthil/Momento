@@ -135,7 +135,7 @@ export function YearlyAlbumBookModal({
     if (!customAlbumQuery.data) return undefined;
     const items = customAlbumQuery.data.items;
     const chapters: YearBookChapter[] = [];
-    const chunkSizes = [5, 7, 6, 8, 4, 9];
+    const chunkSizes = [10, 11, 8, 13, 9, 12];
     let cursor = 0;
     while (cursor < items.length) {
       const idx = chapters.length;
@@ -144,7 +144,7 @@ export function YearlyAlbumBookModal({
       // Avoid leaving < 3 photos in the final spread when total >= 3
       const remainingAfter = items.length - (cursor + slice.length);
       if (remainingAfter > 0 && remainingAfter < 3) {
-        if (slice.length + remainingAfter <= 9) {
+        if (slice.length + remainingAfter <= 13) {
           slice = items.slice(cursor);
         } else {
           slice = items.slice(cursor, items.length - 3);
@@ -186,12 +186,12 @@ export function YearlyAlbumBookModal({
   const mergedBookData = useMemo<YearBookResponse | undefined>(() => {
     if (!bookData) return undefined;
     if (isCustom || bookData.chapters.length <= 1) return bookData;
-    // Combine sparse chapters (< 3 photos) with their neighbor up to 9 photos so no spread has only 1-2 photos
+    // Combine sparse chapters (< 3 photos) with their neighbor up to 13 photos so no spread has only 1-2 photos
     const merged: YearBookChapter[] = [];
     for (const ch of bookData.chapters) {
       const prev = merged[merged.length - 1];
       if (prev && (prev.items.length < 3 || ch.items.length < 3)) {
-        const combined = [...prev.items, ...ch.items].slice(0, 9);
+        const combined = [...prev.items, ...ch.items].slice(0, 13);
         merged[merged.length - 1] = {
           ...prev,
           label: prev.label.includes(ch.label) ? prev.label : `${prev.label} & ${ch.label}`,
@@ -344,7 +344,7 @@ export function YearlyAlbumBookModal({
     [spreads[spreadIndex + 1], spreads[spreadIndex + 2]].forEach((nextSpread) => {
       if (nextSpread?.kind === 'chapter') {
         const ch = mergedBookData.chapters[nextSpread.chapterIndex];
-        ch?.items.slice(0, 9).forEach((item) => {
+        ch?.items.slice(0, 13).forEach((item) => {
           const img = new Image();
           img.src = `/api/media/${item.id}/thumbnail`;
         });

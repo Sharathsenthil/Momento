@@ -803,7 +803,7 @@ router.get('/year-book', async (req, res, next) => {
           })
             .select(MEDIA_LIST_PROJECTION)
             .sort({ captureDate: 1, _id: 1 })
-            .limit(20)
+            .limit(30)
             .lean(),
         ),
       ),
@@ -882,7 +882,7 @@ router.get('/year-book', async (req, res, next) => {
         month: idx + 1,
         label: MEMORY_MONTH_NAMES[idx],
         totalInMonth: monthCountMap.get(idx + 1) ?? docs.length,
-        items: pickDiverseMonthPhotos(docs, 9).map((doc) =>
+        items: pickDiverseMonthPhotos(docs, 13).map((doc) =>
           serializeMedia(doc, favoriteSet, folderNameMap),
         ),
       }))
