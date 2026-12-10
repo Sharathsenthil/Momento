@@ -21,6 +21,13 @@ const VINTAGE_QUOTES = [
   '“A year remembered not by days, but by the moments that took our breath.”',
 ];
 
+function getSeasonLabel(month: number): string {
+  if (month === 12 || month <= 2) return 'Winter Chapter';
+  if (month <= 5) return 'Spring Chapter';
+  if (month <= 8) return 'Summer Chapter';
+  return 'Autumn Chapter';
+}
+
 function formatPhotoCaption(item: MediaFileItem): string {
   const date = new Date(item.captureDate).toLocaleDateString(undefined, {
     month: 'short',
@@ -33,6 +40,7 @@ function formatPhotoCaption(item: MediaFileItem): string {
 function AgedPhotoPrint({
   item,
   index,
+  tilt = 0,
   className,
   onOpenPhoto,
   onToggleFavorite,
@@ -40,31 +48,31 @@ function AgedPhotoPrint({
 }: {
   item: MediaFileItem;
   index: number;
+  tilt?: number;
   className?: string;
   onOpenPhoto: (item: MediaFileItem) => void;
   onToggleFavorite?: (mediaId: string) => void;
   reducedMotion: boolean | null;
 }) {
-  const tiltDeg = index % 2 === 0 ? -1.1 : 1.1;
   return (
     <motion.div
-      initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.96, rotate: tiltDeg }}
-      animate={{ opacity: 1, y: 0, scale: 1, rotate: tiltDeg }}
-      whileHover={reducedMotion ? undefined : { scale: 1.025, rotate: 0 }}
-      transition={{ duration: 0.4, delay: Math.min(index * 0.06, 0.3) }}
+      initial={reducedMotion ? false : { opacity: 0, scale: 0.94, rotate: tilt }}
+      animate={{ opacity: 1, scale: 1, rotate: tilt }}
+      whileHover={reducedMotion ? undefined : { scale: 1.03, rotate: 0, zIndex: 20 }}
+      transition={{ duration: 0.35, delay: Math.min(index * 0.05, 0.25) }}
       className={cn(
-        'group relative bg-[#fbf6ec] dark:bg-[#2c241c] p-2 pb-7 rounded-sm shadow-[0_6px_18px_rgba(45,30,15,0.22)] border border-[#d6c4a5] dark:border-[#4a3c2d]',
+        'group relative bg-[#fbf6ec] dark:bg-[#2c241c] p-1.5 pb-6 rounded-sm shadow-[0_6px_18px_rgba(35,22,10,0.28)] border border-[#d6c4a5] dark:border-[#4a3c2d] min-h-0',
         className,
       )}
     >
       {/* Vintage masking-tape corners */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-1.5 left-4 h-3 w-8 -rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/80 shadow-sm"
+        className="pointer-events-none absolute -top-1.5 left-3 h-2.5 w-7 -rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/85 shadow-sm z-10"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-1.5 right-4 h-3 w-8 rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/80 shadow-sm"
+        className="pointer-events-none absolute -top-1.5 right-3 h-2.5 w-7 rotate-6 bg-[#e6d5b3]/85 dark:bg-[#5c4c38]/85 shadow-sm z-10"
       />
 
       <button
@@ -81,9 +89,9 @@ function AgedPhotoPrint({
       </button>
 
       {/* Handwritten-style caption in the lower polaroid margin */}
-      <div className="absolute inset-x-2 bottom-1.5 flex items-center justify-between gap-1 text-[#5c4833] dark:text-[#d8c7b0]">
-        <span className="truncate font-romantic italic text-xs sm:text-sm flex items-center gap-1">
-          {item.gps?.city && <MapPin className="h-3 w-3 shrink-0 text-rose-700/75 dark:text-rose-300/80" />}
+      <div className="absolute inset-x-1.5 bottom-1 flex items-center justify-between gap-1 text-[#5c4833] dark:text-[#d8c7b0]">
+        <span className="truncate font-romantic italic text-xs flex items-center gap-1">
+          {item.gps?.city && <MapPin className="h-2.5 w-2.5 shrink-0 text-rose-700/75 dark:text-rose-300/80" />}
           <span className="truncate">{formatPhotoCaption(item)}</span>
         </span>
       </div>
@@ -96,22 +104,22 @@ function AgedPhotoPrint({
             onToggleFavorite(item.id);
           }}
           ariaLabel={item.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-          className="absolute top-3 right-3 h-7 w-7 bg-black/40 text-white backdrop-blur-sm hover:bg-black/60"
-          iconClassName="h-3.5 w-3.5"
+          className="absolute top-2.5 right-2.5 h-6 w-6 bg-black/45 text-white backdrop-blur-sm hover:bg-black/65 z-10"
+          iconClassName="h-3 w-3"
         />
       )}
     </motion.div>
   );
 }
 
-function QuoteNote({ quote }: { quote: string }) {
+function QuoteNote({ quote, className }: { quote: string; className?: string }) {
   return (
-    <div className="relative py-2 px-3 text-center">
-      <div className="mx-auto mb-1.5 h-px w-12 bg-[#bfa882]/60 dark:bg-[#6b5842]/60" />
-      <p className="font-romantic italic text-sm sm:text-base leading-snug text-[#5a4632] dark:text-[#d9c7b0]">
+    <div className={cn('relative py-1 px-2 text-center shrink-0', className)}>
+      <div className="mx-auto mb-1 h-px w-10 bg-[#bfa882]/60 dark:bg-[#6b5842]/60" />
+      <p className="font-romantic italic text-xs sm:text-sm leading-snug text-[#5a4632] dark:text-[#d9c7b0]">
         {quote}
       </p>
-      <div className="mx-auto mt-1.5 h-px w-12 bg-[#bfa882]/60 dark:bg-[#6b5842]/60" />
+      <div className="mx-auto mt-1 h-px w-10 bg-[#bfa882]/60 dark:bg-[#6b5842]/60" />
     </div>
   );
 }
@@ -133,105 +141,261 @@ export function YearBookPhotoSpread({
 }) {
   const reducedMotion = useReducedMotion();
 
-  // Split items cleanly across BOTH left and right pages
   const items = chapter.items;
-  const leftSplit = Math.max(1, Math.ceil(items.length / 2));
-  const leftItems = items.slice(0, Math.min(2, leftSplit));
-  const rightItems = items.slice(leftItems.length, leftItems.length + 3);
-
+  const variant = chapter.month % 4;
   const leftQuote = VINTAGE_QUOTES[(chapter.month - 1) % VINTAGE_QUOTES.length];
   const rightQuote = VINTAGE_QUOTES[(chapter.month + 4) % VINTAGE_QUOTES.length];
 
+  // Distribute up to 5 photos across left (2) and right (3) pages so nothing ever overflows
+  const leftItems = items.slice(0, Math.min(2, Math.max(1, Math.ceil(items.length / 2))));
+  const rightItems = items.slice(leftItems.length, leftItems.length + 3);
+
+  const renderLeftCollage = () => {
+    if (leftItems.length === 1) {
+      return (
+        <div className="flex-1 min-h-0 flex flex-col justify-center gap-3 py-1">
+          <div className="flex-1 min-h-0 max-h-[300px] px-2">
+            <AgedPhotoPrint
+              item={leftItems[0]}
+              index={0}
+              tilt={variant % 2 === 0 ? -1.4 : 1.4}
+              onOpenPhoto={onOpenPhoto}
+              onToggleFavorite={onToggleFavorite}
+              reducedMotion={reducedMotion}
+              className="h-full w-full"
+            />
+          </div>
+          <QuoteNote quote={leftQuote} />
+        </div>
+      );
+    }
+
+    // 2 photos on left page — varied organic sizes & positions
+    if (variant === 0 || variant === 2) {
+      return (
+        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
+          <AgedPhotoPrint
+            item={leftItems[0]}
+            index={0}
+            tilt={-1.5}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-10 row-span-7 col-start-1 row-start-1"
+          />
+          <AgedPhotoPrint
+            item={leftItems[1]}
+            index={1}
+            tilt={2.0}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-7 row-span-5 col-start-6 row-start-8"
+          />
+          <div className="col-span-5 row-span-4 col-start-1 row-start-8 flex items-center justify-center">
+            <QuoteNote quote={leftQuote} />
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
+        <div className="col-span-12 row-span-2 flex items-center justify-center">
+          <QuoteNote quote={leftQuote} />
+        </div>
+        <AgedPhotoPrint
+          item={leftItems[0]}
+          index={0}
+          tilt={1.6}
+          onOpenPhoto={onOpenPhoto}
+          onToggleFavorite={onToggleFavorite}
+          reducedMotion={reducedMotion}
+          className="col-span-7 row-span-9 col-start-1 row-start-3"
+        />
+        <AgedPhotoPrint
+          item={leftItems[1]}
+          index={1}
+          tilt={-2.1}
+          onOpenPhoto={onOpenPhoto}
+          onToggleFavorite={onToggleFavorite}
+          reducedMotion={reducedMotion}
+          className="col-span-5 row-span-6 col-start-8 row-start-5"
+        />
+      </div>
+    );
+  };
+
+  const renderRightCollage = () => {
+    if (rightItems.length === 0) {
+      return (
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-4 p-4 text-center">
+          <QuoteNote quote={rightQuote} />
+          <p className="font-romantic italic text-sm text-[#8a6d4b] dark:text-[#a89074]">
+            Tap any print on the left page to view it in full resolution.
+          </p>
+        </div>
+      );
+    }
+
+    if (rightItems.length === 1) {
+      return (
+        <div className="flex-1 min-h-0 flex flex-col justify-center gap-3 py-1">
+          <QuoteNote quote={rightQuote} />
+          <div className="flex-1 min-h-0 max-h-[300px] px-3">
+            <AgedPhotoPrint
+              item={rightItems[0]}
+              index={2}
+              tilt={1.5}
+              onOpenPhoto={onOpenPhoto}
+              onToggleFavorite={onToggleFavorite}
+              reducedMotion={reducedMotion}
+              className="h-full w-full"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    if (rightItems.length === 2) {
+      return (
+        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
+          <AgedPhotoPrint
+            item={rightItems[0]}
+            index={2}
+            tilt={1.8}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-9 row-span-6 col-start-4 row-start-1"
+          />
+          <div className="col-span-12 row-span-2 row-start-7 flex items-center justify-center">
+            <QuoteNote quote={rightQuote} />
+          </div>
+          <AgedPhotoPrint
+            item={rightItems[1]}
+            index={3}
+            tilt={-1.6}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-9 row-span-4 col-start-1 row-start-9"
+          />
+        </div>
+      );
+    }
+
+    // 3 photos on right page — asymmetric random-feeling album mosaic that fits 100% inside height
+    if (variant === 0 || variant === 3) {
+      return (
+        <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
+          <div className="col-span-12 row-span-2 flex items-center justify-center">
+            <QuoteNote quote={rightQuote} />
+          </div>
+          <AgedPhotoPrint
+            item={rightItems[0]}
+            index={2}
+            tilt={-1.3}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-7 row-span-6 col-start-1 row-start-3"
+          />
+          <AgedPhotoPrint
+            item={rightItems[1]}
+            index={3}
+            tilt={2.2}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-5 row-span-5 col-start-8 row-start-4"
+          />
+          <AgedPhotoPrint
+            item={rightItems[2]}
+            index={4}
+            tilt={-0.9}
+            onOpenPhoto={onOpenPhoto}
+            onToggleFavorite={onToggleFavorite}
+            reducedMotion={reducedMotion}
+            className="col-span-8 row-span-4 col-start-3 row-start-9"
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex-1 min-h-0 grid grid-cols-12 grid-rows-12 gap-2.5 py-1">
+        <AgedPhotoPrint
+          item={rightItems[0]}
+          index={2}
+          tilt={1.5}
+          onOpenPhoto={onOpenPhoto}
+          onToggleFavorite={onToggleFavorite}
+          reducedMotion={reducedMotion}
+          className="col-span-6 row-span-6 col-start-1 row-start-1"
+        />
+        <AgedPhotoPrint
+          item={rightItems[1]}
+          index={3}
+          tilt={-1.8}
+          onOpenPhoto={onOpenPhoto}
+          onToggleFavorite={onToggleFavorite}
+          reducedMotion={reducedMotion}
+          className="col-span-6 row-span-5 col-start-7 row-start-2"
+        />
+        <div className="col-span-6 row-span-5 col-start-1 row-start-8 flex items-center justify-center">
+          <QuoteNote quote={rightQuote} />
+        </div>
+        <AgedPhotoPrint
+          item={rightItems[2]}
+          index={4}
+          tilt={1.2}
+          onOpenPhoto={onOpenPhoto}
+          onToggleFavorite={onToggleFavorite}
+          reducedMotion={reducedMotion}
+          className="col-span-6 row-span-6 col-start-7 row-start-7"
+        />
+      </div>
+    );
+  };
+
   return (
-    <div className="relative grid h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6]">
-      {/* Ornate aged-book inner border on left & right pages */}
+    <div className="relative grid h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6] overflow-hidden">
+      {/* Ornate aged-book inner border */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-2.5 sm:inset-3.5 border border-[#bfa882]/45 dark:border-[#63513d]/45 rounded-lg"
       />
 
       {/* LEFT PAGE */}
-      <div className="relative flex flex-col justify-between p-5 sm:p-7">
-        <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-[#bfa882]/40 dark:border-[#5e4d3a]/50">
+      <div className="relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden">
+        <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-[#bfa882]/40 dark:border-[#5e4d3a]/50 shrink-0">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#8a6d4b] dark:text-[#b89b78]">
               Chapter · {year}
             </div>
-            <h3 className="font-romantic text-3xl sm:text-4xl font-bold tracking-tight">
+            <h3 className="font-romantic text-2xl sm:text-3xl font-bold tracking-tight leading-none mt-0.5">
               {chapter.label}
             </h3>
           </div>
           <span className="font-romantic italic text-xs sm:text-sm text-[#7a6043] dark:text-[#bca284]">
-            {chapter.totalInMonth} {chapter.totalInMonth === 1 ? 'memory' : 'memories'}
+            {getSeasonLabel(chapter.month)}
           </span>
         </div>
 
-        <div className="my-3 flex-1 flex flex-col justify-center gap-3 min-h-0">
-          <div className={cn('grid gap-3.5 flex-1 min-h-0', leftItems.length > 1 ? 'grid-rows-[1.25fr_1fr]' : '')}>
-            {leftItems.map((item, idx) => (
-              <AgedPhotoPrint
-                key={item.id}
-                item={item}
-                index={idx}
-                onOpenPhoto={onOpenPhoto}
-                onToggleFavorite={onToggleFavorite}
-                reducedMotion={reducedMotion}
-                className="min-h-[150px] h-full w-full"
-              />
-            ))}
-          </div>
+        {renderLeftCollage()}
 
-          <QuoteNote quote={leftQuote} />
-        </div>
-
-        <div className="flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-1">
+        <div className="flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-1 shrink-0">
           <span>{chapter.label} · {year}</span>
           <span>— {leftPageNumber} —</span>
         </div>
       </div>
 
       {/* RIGHT PAGE */}
-      <div className="relative flex flex-col justify-between p-5 sm:p-7">
-        <div className="flex-1 flex flex-col justify-between gap-3 min-h-0">
-          <QuoteNote quote={rightQuote} />
+      <div className="relative flex flex-col justify-between p-4 sm:p-6 min-h-0 overflow-hidden">
+        {renderRightCollage()}
 
-          {rightItems.length > 0 ? (
-            <div
-              className={cn(
-                'grid gap-3.5 flex-1 min-h-[220px]',
-                rightItems.length === 1 && 'grid-cols-1',
-                rightItems.length === 2 && 'grid-cols-1 grid-rows-2',
-                rightItems.length >= 3 && 'grid-cols-2 grid-rows-2',
-              )}
-            >
-              {rightItems.map((item, idx) => (
-                <AgedPhotoPrint
-                  key={item.id}
-                  item={item}
-                  index={idx + 2}
-                  onOpenPhoto={onOpenPhoto}
-                  onToggleFavorite={onToggleFavorite}
-                  reducedMotion={reducedMotion}
-                  className={cn(
-                    'h-full w-full min-h-[120px]',
-                    rightItems.length === 3 && idx === 0 && 'col-span-2',
-                  )}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-[#bfa882]/50 dark:border-[#5e4d3a]/50 p-6 text-center">
-              <p className="font-romantic italic text-lg text-[#6e563b] dark:text-[#cdb89e]">
-                “Quiet days leave the softest footprints.”
-              </p>
-              <p className="mt-1 text-xs text-[#8a6d4b] dark:text-[#a89074]">
-                Tap the print on the left to inspect it in full detail.
-              </p>
-            </div>
-          )}
-        </div>
-
-        <div className="mt-3 flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-1">
+        <div className="flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-1 shrink-0">
           <span>Pressed in memory</span>
           <span>— {rightPageNumber} —</span>
         </div>

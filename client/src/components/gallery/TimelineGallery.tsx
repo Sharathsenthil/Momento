@@ -509,10 +509,9 @@ export function TimelineGallery({
                           >
                             <span>
                               {new Date(yr.year, m.month - 1, 1).toLocaleString(undefined, {
-                                month: 'short',
+                                month: 'long',
                               })}
                             </span>
-                            <span className="tabular-nums opacity-80">{m.count}</span>
                           </button>
                         ))}
                       </div>

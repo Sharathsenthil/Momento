@@ -1,10 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { Calendar, Camera, Film, Heart, Images, MapPin, Sparkles } from 'lucide-react';
+import { Heart, Images, MapPin, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { YearBookChapter, YearBookStats } from './yearBookTypes';
 
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 function useAnimatedCounter(target: number, reducedMotion: boolean | null, durationMs = 900): number {
   const [value, setValue] = useState(reducedMotion ? target : 0);
@@ -18,7 +31,6 @@ function useAnimatedCounter(target: number, reducedMotion: boolean | null, durat
     const start = performance.now();
     const tick = (now: number) => {
       const t = Math.min(1, (now - start) / durationMs);
-      // easeOutCubic
       const eased = 1 - Math.pow(1 - t, 3);
       setValue(Math.round(target * eased));
       if (t < 1) raf = requestAnimationFrame(tick);
@@ -42,171 +54,90 @@ export function YearBookGraphicalSpread({
   onJumpToMonth: (month: number) => void;
 }) {
   const reducedMotion = useReducedMotion();
-  const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
-
   const totalAnimated = useAnimatedCounter(stats.totalCount, reducedMotion);
-  const favAnimated = useAnimatedCounter(stats.favoriteCount, reducedMotion, 750);
-  const monthsAnimated = useAnimatedCounter(stats.monthsActive, reducedMotion, 650);
-  const videosAnimated = useAnimatedCounter(stats.videoCount, reducedMotion, 700);
-
-  const maxMonthCount = useMemo(
-    () => Math.max(1, ...stats.monthlyCounts.map((m) => m.count)),
-    [stats.monthlyCounts],
-  );
-
-  const peakMonth = useMemo(() => {
-    let best = stats.monthlyCounts[0];
-    for (const m of stats.monthlyCounts) {
-      if (m.count > (best?.count ?? 0)) best = m;
-    }
-    return best;
-  }, [stats.monthlyCounts]);
 
   const activeChapterMonths = useMemo(
     () => new Set(chapters.map((c) => c.month)),
     [chapters],
   );
 
-  // Smooth SVG polyline path across the 12 month peaks
-  const wavePath = useMemo(() => {
-    const pts = stats.monthlyCounts.map((m, idx) => {
-      const x = 14 + idx * 28;
-      const ratio = m.count / maxMonthCount;
-      const y = 108 - ratio * 84;
-      return `${x},${y.toFixed(1)}`;
-    });
-    return `M ${pts.join(' L ')}`;
-  }, [stats.monthlyCounts, maxMonthCount]);
-
   return (
-    <div className="grid h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-stone-200/80 dark:divide-white/10">
-      {/* LEFT PAGE: Animated Stats & Places Constellation */}
-      <div className="relative flex flex-col justify-between overflow-hidden p-5 sm:p-7">
-        {/* Ambient breathing gradient orbs */}
+    <div className="relative grid h-full w-full grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#c9b38c]/60 dark:divide-[#4a3b2c]/70 bg-gradient-to-br from-[#f6eedb] via-[#efe2c8] to-[#e7d5b3] dark:from-[#241d17] dark:via-[#1e1812] dark:to-[#17120d] text-[#3d2e1e] dark:text-[#eadbc6]">
+      {/* Ornate aged-book inner border */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-2.5 sm:inset-3.5 border border-[#bfa882]/45 dark:border-[#63513d]/45 rounded-lg"
+      />
+
+      {/* LEFT PAGE: Romantic Dedication, Total Memories & Places */}
+      <div className="relative flex flex-col justify-between overflow-hidden p-5 sm:p-8">
         {!reducedMotion && (
-          <>
-            <motion.div
-              aria-hidden="true"
-              animate={{ scale: [1, 1.15, 1], opacity: [0.35, 0.55, 0.35] }}
-              transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
-              className="pointer-events-none absolute -top-16 -left-16 h-52 w-52 rounded-full bg-amber-400/20 blur-3xl dark:bg-amber-500/15"
-            />
-            <motion.div
-              aria-hidden="true"
-              animate={{ scale: [1.1, 0.95, 1.1], opacity: [0.25, 0.45, 0.25] }}
-              transition={{ duration: 7.5, repeat: Infinity, ease: 'easeInOut' }}
-              className="pointer-events-none absolute -bottom-16 -right-12 h-56 w-56 rounded-full bg-rose-400/20 blur-3xl dark:bg-indigo-500/20"
-            />
-          </>
+          <motion.div
+            aria-hidden="true"
+            animate={{ scale: [1, 1.14, 1], opacity: [0.3, 0.55, 0.3] }}
+            transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
+            className="pointer-events-none absolute -top-16 -left-16 h-52 w-52 rounded-full bg-rose-400/15 blur-3xl"
+          />
         )}
 
-        <div className="relative z-10 space-y-4">
+        <div className="relative z-10 space-y-5">
           <motion.div
             initial={reducedMotion ? false : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
+            transition={{ duration: 0.45 }}
           >
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-primary">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.22em] text-rose-700/80 dark:text-rose-300/85">
               <Sparkles className="h-3 w-3" />
-              Year in Review
+              <span>Prologue</span>
             </div>
-            <h3 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight">
-              {year} <span className="font-light text-muted-foreground">Highlights</span>
+            <h3 className="mt-1 font-romantic text-4xl sm:text-5xl font-bold tracking-tight">
+              Our {year} Story
             </h3>
+            <p className="mt-2 font-romantic italic text-base sm:text-lg text-[#6a5239] dark:text-[#cbb79d]">
+              “Every photograph here is a quiet promise — that these moments belong to us forever.”
+            </p>
           </motion.div>
 
-          {/* Animated KPI Grid */}
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-            {[
-              {
-                label: 'Total Memories',
-                value: totalAnimated.toLocaleString(),
-                icon: Images,
-                accent: 'text-amber-600 dark:text-amber-400 bg-amber-500/10',
-              },
-              {
-                label: 'Active Months',
-                value: `${monthsAnimated} / 12`,
-                icon: Calendar,
-                accent: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10',
-              },
-              {
-                label: 'Favorites',
-                value: favAnimated.toLocaleString(),
-                icon: Heart,
-                accent: 'text-rose-600 dark:text-rose-400 bg-rose-500/10',
-              },
-              {
-                label: 'Videos',
-                value: videosAnimated.toLocaleString(),
-                icon: Film,
-                accent: 'text-sky-600 dark:text-sky-400 bg-sky-500/10',
-              },
-            ].map((stat, idx) => {
-              const Icon = stat.icon;
-              return (
-                <motion.div
-                  key={stat.label}
-                  initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.4, delay: 0.08 * idx }}
-                  className="rounded-xl border border-black/5 dark:border-white/10 bg-background/70 backdrop-blur-sm p-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-muted-foreground">{stat.label}</span>
-                    <span className={cn('rounded-md p-1', stat.accent)}>
-                      <Icon className="h-3.5 w-3.5" />
-                    </span>
-                  </div>
-                  <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight tabular-nums">
-                    {stat.value}
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-
-          {/* Top Cities */}
-          {stats.topCities.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <MapPin className="h-3.5 w-3.5 text-primary" />
-                <span>Places Captured</span>
+          {/* Clean Total Memories Keepsake Badge (no noisy analytics) */}
+          <motion.div
+            initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, delay: 0.1 }}
+            className="flex items-center gap-4 rounded-xl border border-[#bfa882]/50 dark:border-[#5e4d3a]/60 bg-[#fbf6ec]/80 dark:bg-[#2a2119]/80 p-4 shadow-sm"
+          >
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300">
+              <Images className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="font-romantic text-2xl sm:text-3xl font-bold leading-none tabular-nums">
+                {totalAnimated.toLocaleString()} Memories
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="mt-1 text-xs text-[#7a6043] dark:text-[#b89b78]">
+                {stats.favoriteCount > 0
+                  ? `Including ${stats.favoriteCount.toLocaleString()} loved favorites`
+                  : 'Gathered & preserved in this volume'}
+              </div>
+            </div>
+          </motion.div>
+
+          {/* Places We Wandered (without count numbers) */}
+          {stats.topCities.length > 0 && (
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#7a6043] dark:text-[#b89b78]">
+                <MapPin className="h-3.5 w-3.5 text-rose-600/80 dark:text-rose-300/80" />
+                <span>Places We Wandered</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
                 {stats.topCities.slice(0, 6).map((c, idx) => (
                   <motion.span
                     key={c.city}
-                    initial={reducedMotion ? false : { opacity: 0, scale: 0.85 }}
+                    initial={reducedMotion ? false : { opacity: 0, scale: 0.88 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 320, damping: 20, delay: 0.25 + idx * 0.05 }}
-                    className="inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/10 bg-background/80 px-2.5 py-0.5 text-xs font-medium"
+                    transition={{ type: 'spring', stiffness: 300, damping: 20, delay: 0.2 + idx * 0.05 }}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#bfa882]/60 dark:border-[#63513d]/70 bg-[#fbf6ec]/75 dark:bg-[#2a2119]/75 px-3 py-1 font-romantic italic text-sm"
                   >
+                    <Heart className="h-2.5 w-2.5 fill-rose-500/70 text-rose-500/70" />
                     <span>{c.city}</span>
-                    <span className="text-[10px] text-muted-foreground">({c.count})</span>
-                  </motion.span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Top Cameras */}
-          {stats.topCameras.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <Camera className="h-3.5 w-3.5 text-primary" />
-                <span>Shot On</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {stats.topCameras.slice(0, 3).map((cam, idx) => (
-                  <motion.span
-                    key={cam}
-                    initial={reducedMotion ? false : { opacity: 0, x: -8 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.3, delay: 0.35 + idx * 0.06 }}
-                    className="rounded-md bg-muted/80 px-2 py-0.5 text-[11px] font-medium text-foreground/85"
-                  >
-                    {cam}
                   </motion.span>
                 ))}
               </div>
@@ -214,152 +145,98 @@ export function YearBookGraphicalSpread({
           )}
         </div>
 
-        <div className="relative z-10 mt-4 flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-black/5 dark:border-white/10">
-          <span>Graphical Summary</span>
-          <span>Page 1</span>
+        <div className="relative z-10 mt-4 flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-2 border-t border-[#bfa882]/40 dark:border-[#5e4d3a]/50">
+          <span>Dedicated to us</span>
+          <span>— 1 —</span>
         </div>
       </div>
 
-      {/* RIGHT PAGE: Animated 12-Month Activity Skyline & SVG Waveform */}
-      <div className="relative flex flex-col justify-between p-5 sm:p-7">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Monthly Rhythm
-              </div>
-              <h4 className="text-lg sm:text-xl font-bold tracking-tight">
-                {peakMonth && peakMonth.count > 0
-                  ? `Peak in ${SHORT_MONTHS[peakMonth.month - 1]} (${peakMonth.count} items)`
-                  : 'Activity Across the Year'}
-              </h4>
+      {/* RIGHT PAGE: Animated Romantic 12-Month Constellation / Chapter Index */}
+      <div className="relative flex flex-col justify-between p-5 sm:p-8 overflow-hidden">
+        <div className="relative z-10 space-y-4 flex-1 flex flex-col">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#8a6d4b] dark:text-[#b89b78]">
+              Chapters of {year}
             </div>
-            {hoveredMonth !== null && (
-              <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary tabular-nums">
-                {SHORT_MONTHS[hoveredMonth - 1]}:{' '}
-                {stats.monthlyCounts[hoveredMonth - 1]?.count ?? 0}
-              </span>
-            )}
-          </div>
-
-          {/* Animated SVG Waveform + Interactive Bar Chart */}
-          <div className="relative mt-2 rounded-2xl border border-black/5 dark:border-white/10 bg-background/60 p-4">
-            <svg
-              viewBox="0 0 336 120"
-              className="w-full h-36 sm:h-44 overflow-visible"
-              role="img"
-              aria-label={`Monthly photo distribution for ${year}`}
-            >
-              <defs>
-                <linearGradient id={`waveGrad-${year}`} x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity="0.9" />
-                  <stop offset="50%" stopColor="#f59e0b" stopOpacity="0.9" />
-                  <stop offset="100%" stopColor="#ec4899" stopOpacity="0.9" />
-                </linearGradient>
-              </defs>
-
-              {/* Subtle horizontal guide lines */}
-              {[24, 56, 88].map((y) => (
-                <line
-                  key={y}
-                  x1="0"
-                  x2="336"
-                  y1={y}
-                  y2={y}
-                  stroke="currentColor"
-                  strokeOpacity="0.08"
-                  strokeDasharray="3 3"
-                />
-              ))}
-
-              {/* Animated bars */}
-              {stats.monthlyCounts.map((m, idx) => {
-                const ratio = m.count / maxMonthCount;
-                const barH = Math.max(m.count > 0 ? 6 : 2, ratio * 84);
-                const x = 6 + idx * 28;
-                const y = 108 - barH;
-                const hasChapter = activeChapterMonths.has(m.month);
-                const isPeak = peakMonth?.month === m.month && m.count > 0;
-
-                return (
-                  <g
-                    key={m.month}
-                    onMouseEnter={() => setHoveredMonth(m.month)}
-                    onMouseLeave={() => setHoveredMonth(null)}
-                    onClick={() => hasChapter && onJumpToMonth(m.month)}
-                    className={hasChapter ? 'cursor-pointer' : 'cursor-default'}
-                  >
-                    <motion.rect
-                      x={x}
-                      width={16}
-                      rx={4}
-                      initial={reducedMotion ? { y, height: barH } : { y: 108, height: 0 }}
-                      animate={{ y, height: barH }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 200,
-                        damping: 20,
-                        delay: 0.1 + idx * 0.04,
-                      }}
-                      className={cn(
-                        'transition-opacity',
-                        isPeak
-                          ? 'fill-amber-500'
-                          : hasChapter
-                            ? 'fill-primary/75 hover:fill-primary'
-                            : 'fill-muted-foreground/20',
-                      )}
-                    />
-                    <text
-                      x={x + 8}
-                      y={122}
-                      textAnchor="middle"
-                      className="fill-muted-foreground text-[9px] font-medium select-none"
-                    >
-                      {SHORT_MONTHS[idx]}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Animated trend curve */}
-              <motion.path
-                d={wavePath}
-                fill="none"
-                stroke={`url(#waveGrad-${year})`}
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                initial={reducedMotion ? { pathLength: 1 } : { pathLength: 0, opacity: 0.4 }}
-                animate={{ pathLength: 1, opacity: 1 }}
-                transition={{ duration: 1.1, delay: 0.25, ease: 'easeInOut' }}
-                className="pointer-events-none"
-              />
-            </svg>
-
-            <p className="mt-3 text-[11px] text-muted-foreground text-center">
-              Click any highlighted month bar to flip directly to that chapter
+            <h4 className="font-romantic text-2xl sm:text-3xl font-bold tracking-tight">
+              Moments Through the Months
+            </h4>
+            <p className="mt-1 font-romantic italic text-sm text-[#7a6043] dark:text-[#bca284]">
+              Choose any glowing month to open its pages
             </p>
           </div>
 
-          {/* Quick chapter pills */}
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {chapters.map((ch) => (
-              <button
-                key={ch.month}
-                type="button"
-                onClick={() => onJumpToMonth(ch.month)}
-                className="rounded-full border border-black/10 dark:border-white/10 bg-background/80 px-2.5 py-1 text-[11px] font-medium hover:bg-primary hover:text-primary-foreground transition-colors"
-              >
-                {ch.label} · {ch.totalInMonth}
-              </button>
-            ))}
+          {/* Animated SVG Golden Ribbon Constellation + Interactive Month Blossoms */}
+          <div className="relative flex-1 flex flex-col justify-center rounded-2xl border border-[#bfa882]/45 dark:border-[#5e4d3a]/55 bg-[#fbf6ec]/55 dark:bg-[#282018]/60 p-4 sm:p-5">
+            {/* Subtle decorative animated SVG vine/wave */}
+            <svg
+              viewBox="0 0 320 44"
+              className="w-full h-9 mb-3 overflow-visible"
+              aria-hidden="true"
+            >
+              <motion.path
+                d="M 8 22 Q 48 6, 88 22 T 168 22 T 248 22 T 312 22"
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity="0.35"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                initial={reducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: 1.3, ease: 'easeInOut' }}
+              />
+              {[8, 68, 128, 188, 248, 312].map((cx, i) => (
+                <motion.circle
+                  key={cx}
+                  cx={cx}
+                  cy={22}
+                  r={2.8}
+                  className="fill-rose-500/70 dark:fill-rose-300/70"
+                  initial={reducedMotion ? { scale: 1 } : { scale: 0 }}
+                  animate={{ scale: 1 }}
+                  transition={{ delay: 0.25 + i * 0.12, type: 'spring' }}
+                />
+              ))}
+            </svg>
+
+            <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
+              {MONTH_NAMES.map((name, idx) => {
+                const monthNum = idx + 1;
+                const hasChapter = activeChapterMonths.has(monthNum);
+                return (
+                  <motion.button
+                    key={name}
+                    type="button"
+                    disabled={!hasChapter}
+                    onClick={() => hasChapter && onJumpToMonth(monthNum)}
+                    initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.3, delay: 0.08 + idx * 0.03 }}
+                    whileHover={hasChapter && !reducedMotion ? { y: -2, scale: 1.03 } : undefined}
+                    whileTap={hasChapter && !reducedMotion ? { scale: 0.97 } : undefined}
+                    className={cn(
+                      'group relative flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs sm:text-sm font-medium transition-all',
+                      hasChapter
+                        ? 'border border-rose-400/35 bg-gradient-to-br from-rose-500/10 to-amber-500/10 text-[#3d2e1e] dark:text-[#f2e4d0] hover:border-rose-500/60 hover:romantic-glow cursor-pointer'
+                        : 'border border-transparent bg-black/[0.03] dark:bg-white/[0.03] text-[#9b8468]/50 dark:text-[#786550]/50 cursor-default',
+                    )}
+                  >
+                    {hasChapter && (
+                      <Heart className="h-3 w-3 shrink-0 fill-rose-500/75 text-rose-500/75 group-hover:scale-110 transition-transform" />
+                    )}
+                    <span className="font-romantic text-sm sm:text-base font-semibold truncate">
+                      {name}
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-black/5 dark:border-white/10">
-          <span>Tap a month to jump</span>
-          <span>Page 2</span>
+        <div className="mt-4 flex items-center justify-between text-[11px] font-romantic italic text-[#7a6043] dark:text-[#a89074] pt-2 border-t border-[#bfa882]/40 dark:border-[#5e4d3a]/50">
+          <span>Turn the page to begin</span>
+          <span>— 2 —</span>
         </div>
       </div>
     </div>

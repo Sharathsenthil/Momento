@@ -57,14 +57,14 @@ export function YearlyAlbumBookModal({
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [spreadIndex, setSpreadIndex] = useState(0);
-  const [direction, setDirection] = useState<1 | -1>(1);
+  const [flipLeaf, setFlipLeaf] = useState<{ id: number; dir: 1 | -1 } | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
 
   // Reset to cover when switching years
   useEffect(() => {
     setSpreadIndex(0);
-    setDirection(1);
+    setFlipLeaf(null);
     setViewerIndex(null);
     setAutoPlay(false);
   }, [album.year]);
@@ -105,7 +105,8 @@ export function YearlyAlbumBookModal({
   const goToSpread = useCallback(
     (nextIdx: number) => {
       if (nextIdx < 0 || nextIdx >= spreads.length || nextIdx === spreadIndex) return;
-      setDirection(nextIdx > spreadIndex ? 1 : -1);
+      const dir: 1 | -1 = nextIdx > spreadIndex ? 1 : -1;
+      setFlipLeaf({ id: Date.now(), dir });
       setSpreadIndex(nextIdx);
     },
     [spreads.length, spreadIndex],
@@ -216,39 +217,6 @@ export function YearlyAlbumBookModal({
     };
   }, [availableYears, album.year]);
 
-  const pageVariants = reducedMotion
-    ? {
-        enter: { opacity: 0 },
-        center: { opacity: 1 },
-        exit: { opacity: 0 },
-      }
-    : {
-        enter: (dir: number) => ({
-          opacity: 0.25,
-          rotateY: dir > 0 ? 55 : -55,
-          scaleX: 0.96,
-          scaleY: 0.985,
-          x: dir > 0 ? 36 : -36,
-          transformOrigin: dir > 0 ? 'left center' : 'right center',
-        }),
-        center: {
-          opacity: 1,
-          rotateY: 0,
-          scaleX: 1,
-          scaleY: 1,
-          x: 0,
-          transformOrigin: 'center center',
-        },
-        exit: (dir: number) => ({
-          opacity: 0,
-          rotateY: dir > 0 ? -75 : 75,
-          scaleX: 0.94,
-          scaleY: 0.98,
-          x: dir > 0 ? -36 : 36,
-          transformOrigin: dir > 0 ? 'left center' : 'right center',
-        }),
-      };
-
   return (
     <div
       role="dialog"
@@ -355,181 +323,197 @@ export function YearlyAlbumBookModal({
           <ChevronLeft className="h-5 w-5" />
         </button>
 
-        {/* Open Book Container */}
+        {/* Open Book Container — current spread is ALWAYS mounted underneath (never blank!) */}
         <div className="relative w-full max-w-5xl h-full max-h-[680px] flex items-center justify-center">
-          <AnimatePresence mode="wait" custom={direction}>
-            <motion.div
-              key={currentSpread.key}
-              custom={direction}
-              variants={pageVariants}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              transition={{ duration: reducedMotion ? 0.18 : 0.56, ease: [0.25, 0.8, 0.25, 1] }}
-              style={{ transformStyle: 'preserve-3d' }}
-              className={cn(
-                'relative w-full h-full overflow-y-auto md:overflow-hidden rounded-2xl sm:rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.6)]',
-                currentSpread.kind === 'cover' || currentSpread.kind === 'back'
-                  ? 'border border-amber-200/20 bg-zinc-900 text-white max-w-xl mx-auto'
-                  : 'border-[6px] border-[#3d2518] dark:border-[#2a1a11] bg-[#f4ebd9] dark:bg-[#211b15] text-foreground',
-              )}
-            >
-              {/* Crimson silk bookmark ribbon on open spreads */}
-              {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none hidden md:block absolute top-0 left-[51%] w-3 h-10 bg-gradient-to-b from-rose-700 to-rose-900 shadow-md z-30"
-                  style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%)' }}
-                />
-              )}
-
-              {/* Sweeping natural page-curl shadow & highlight */}
-              {!reducedMotion && (
+          <motion.div
+            key={currentSpread.key}
+            initial={
+              reducedMotion
+                ? false
+                : { opacity: 0.72, scale: 0.992 }
+            }
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.32, ease: 'easeOut' }}
+            className={cn(
+              'relative w-full h-full overflow-y-auto md:overflow-hidden rounded-2xl sm:rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.6)]',
+              currentSpread.kind === 'cover' || currentSpread.kind === 'back'
+                ? 'border border-amber-200/20 bg-zinc-900 text-white max-w-xl mx-auto'
+                : 'border-[6px] border-[#3d2518] dark:border-[#2a1a11] bg-[#f4ebd9] dark:bg-[#211b15] text-foreground',
+            )}
+          >
+            {/* Simultaneous 3D Turning Page Leaf Overlay (no blank wait!) */}
+            <AnimatePresence>
+              {flipLeaf && !reducedMotion && (currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
                 <motion.div
-                  key={`sheen-${currentSpread.key}`}
+                  key={flipLeaf.id}
                   aria-hidden="true"
-                  initial={{ x: direction > 0 ? '90%' : '-90%', opacity: 0.5 }}
-                  animate={{ x: direction > 0 ? '-110%' : '110%', opacity: 0 }}
-                  transition={{ duration: 0.65, ease: [0.25, 0.8, 0.25, 1] }}
-                  className="pointer-events-none absolute inset-y-0 w-2/5 bg-gradient-to-r from-black/15 via-amber-100/25 to-black/15 z-30"
-                />
-              )}
-
-              {/* Center Book Spine Gutter Shadow on two-page spreads */}
-              {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none hidden md:block absolute inset-y-0 left-1/2 -translate-x-1/2 w-12 bg-gradient-to-r from-transparent via-black/25 dark:via-black/55 to-transparent z-20"
-                />
-              )}
-
-              {currentSpread.kind === 'cover' && (
-                <div className="relative h-full w-full">
-                  <YearBookAnimatedCover year={album.year} count={album.count} />
-
-                  <div className="absolute inset-x-0 bottom-7 z-20 flex justify-center px-6">
-                    {bookQuery.isLoading ? (
-                      <div className="inline-flex items-center gap-2 rounded-full bg-black/45 backdrop-blur-md border border-amber-200/25 px-5 py-2.5 text-sm text-amber-100">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Preparing aged pages...</span>
-                      </div>
-                    ) : bookQuery.isError ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => bookQuery.refetch()}
-                        className="rounded-full"
-                      >
-                        Retry Loading Book
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="lg"
-                        onClick={goNext}
-                        className="rounded-full bg-amber-100 text-zinc-950 hover:bg-white font-semibold shadow-xl border border-amber-200/50"
-                      >
-                        <span>Open Book</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {currentSpread.kind === 'graphical' && bookData && (
-                <YearBookGraphicalSpread
-                  year={album.year}
-                  stats={bookData.stats}
-                  chapters={bookData.chapters}
-                  onJumpToMonth={jumpToMonth}
-                />
-              )}
-
-              {currentSpread.kind === 'chapter' && bookData && (
-                <YearBookPhotoSpread
-                  year={album.year}
-                  chapter={bookData.chapters[currentSpread.chapterIndex]}
-                  leftPageNumber={currentSpread.chapterIndex * 2 + 3}
-                  rightPageNumber={currentSpread.chapterIndex * 2 + 4}
-                  onOpenPhoto={(item) => {
-                    const idx = allBookPhotos.findIndex((p) => p.id === item.id);
-                    if (idx !== -1) setViewerIndex(idx);
+                  initial={{
+                    rotateY: 0,
+                    opacity: 0.96,
                   }}
-                  onToggleFavorite={(id) => favoriteMutation.mutate(id)}
-                />
+                  animate={{
+                    rotateY: flipLeaf.dir > 0 ? -175 : 175,
+                    opacity: 0,
+                  }}
+                  transition={{ duration: 0.58, ease: [0.25, 0.8, 0.25, 1] }}
+                  onAnimationComplete={() => setFlipLeaf(null)}
+                  style={{
+                    transformStyle: 'preserve-3d',
+                    transformOrigin: flipLeaf.dir > 0 ? 'left center' : 'right center',
+                  }}
+                  className={cn(
+                    'pointer-events-none hidden md:block absolute inset-y-0 w-1/2 z-40 shadow-2xl',
+                    flipLeaf.dir > 0 ? 'left-1/2 rounded-r-2xl' : 'right-1/2 rounded-l-2xl',
+                    'bg-gradient-to-br from-[#f6eedb] via-[#ead8b8] to-[#dec79f] dark:from-[#2c231b] dark:via-[#221b14] dark:to-[#18130e] border border-[#bfa882]/60 dark:border-[#5e4d3a]/60',
+                  )}
+                >
+                  {/* Soft spine crease & light sheen on the turning leaf */}
+                  <div className="absolute inset-0 bg-gradient-to-r from-black/15 via-amber-100/20 to-black/10" />
+                </motion.div>
               )}
+            </AnimatePresence>
 
-              {currentSpread.kind === 'back' && bookData && (
-                <div className="relative flex h-full w-full flex-col items-center justify-center p-8 text-center">
-                  <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-rose-500/30 to-amber-500/20 border border-rose-300/25 text-rose-300 mb-4 shadow-lg">
-                    <Heart className="h-6 w-6 fill-rose-400 text-rose-400" />
-                  </div>
-                  <h3 className="font-romantic text-4xl sm:text-5xl font-bold tracking-tight">
-                    That was {album.year}
-                  </h3>
-                  <p className="mt-2 max-w-md font-romantic italic text-base sm:text-lg text-white/80">
-                    {bookData.stats.totalCount.toLocaleString()} memories captured across{' '}
-                    {bookData.stats.monthsActive}{' '}
-                    {bookData.stats.monthsActive === 1 ? 'month' : 'months'} — cherished forever.
-                  </p>
+            {/* Crimson silk bookmark ribbon on open spreads */}
+            {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none hidden md:block absolute top-0 left-[51%] w-3 h-10 bg-gradient-to-b from-rose-700 to-rose-900 shadow-md z-30"
+                style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%)' }}
+              />
+            )}
 
-                  <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-                    {onJumpToTimelineYear && (
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onJumpToTimelineYear(album.year);
-                        }}
-                        className="rounded-full bg-white text-zinc-950 hover:bg-white/90"
-                      >
-                        <Calendar className="h-4 w-4" />
-                        <span>Jump to {album.year} in Timeline</span>
-                      </Button>
-                    )}
+            {/* Center Book Spine Gutter Shadow on two-page spreads */}
+            {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none hidden md:block absolute inset-y-0 left-1/2 -translate-x-1/2 w-12 bg-gradient-to-r from-transparent via-black/25 dark:via-black/55 to-transparent z-20"
+              />
+            )}
+
+            {currentSpread.kind === 'cover' && (
+              <div className="relative h-full w-full">
+                <YearBookAnimatedCover year={album.year} count={album.count} />
+
+                <div className="absolute inset-x-0 bottom-7 z-20 flex justify-center px-6">
+                  {bookQuery.isLoading ? (
+                    <div className="inline-flex items-center gap-2 rounded-full bg-black/45 backdrop-blur-md border border-amber-200/25 px-5 py-2.5 text-sm text-amber-100">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Preparing aged pages...</span>
+                    </div>
+                  ) : bookQuery.isError ? (
                     <Button
                       type="button"
-                      variant="outline"
-                      onClick={() => goToSpread(1)}
-                      className="rounded-full border-white/20 bg-transparent text-white hover:bg-white/10"
+                      variant="secondary"
+                      onClick={() => bookQuery.refetch()}
+                      className="rounded-full"
                     >
-                      Back to Highlights
+                      Retry Loading Book
                     </Button>
-                  </div>
-
-                  {onSelectYear && (adjacentYears.newer || adjacentYears.older) && (
-                    <div className="mt-8 flex items-center gap-3 pt-6 border-t border-white/10">
-                      {adjacentYears.newer && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="rounded-full text-white/80 hover:text-white hover:bg-white/10"
-                          onClick={() => onSelectYear(adjacentYears.newer!)}
-                        >
-                          <ChevronLeft className="h-4 w-4" />
-                          <span>{adjacentYears.newer.year} Book</span>
-                        </Button>
-                      )}
-                      {adjacentYears.older && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="rounded-full text-white/80 hover:text-white hover:bg-white/10"
-                          onClick={() => onSelectYear(adjacentYears.older!)}
-                        >
-                          <span>{adjacentYears.older.year} Book</span>
-                          <ChevronRight className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="lg"
+                      onClick={goNext}
+                      className="rounded-full bg-amber-100 text-zinc-950 hover:bg-white font-semibold shadow-xl border border-amber-200/50"
+                    >
+                      <span>Open Book</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
                   )}
                 </div>
-              )}
-            </motion.div>
-          </AnimatePresence>
+              </div>
+            )}
+
+            {currentSpread.kind === 'graphical' && bookData && (
+              <YearBookGraphicalSpread
+                year={album.year}
+                stats={bookData.stats}
+                chapters={bookData.chapters}
+                onJumpToMonth={jumpToMonth}
+              />
+            )}
+
+            {currentSpread.kind === 'chapter' && bookData && (
+              <YearBookPhotoSpread
+                year={album.year}
+                chapter={bookData.chapters[currentSpread.chapterIndex]}
+                leftPageNumber={currentSpread.chapterIndex * 2 + 3}
+                rightPageNumber={currentSpread.chapterIndex * 2 + 4}
+                onOpenPhoto={(item) => {
+                  const idx = allBookPhotos.findIndex((p) => p.id === item.id);
+                  if (idx !== -1) setViewerIndex(idx);
+                }}
+                onToggleFavorite={(id) => favoriteMutation.mutate(id)}
+              />
+            )}
+
+            {currentSpread.kind === 'back' && bookData && (
+              <div className="relative flex h-full w-full flex-col items-center justify-center p-8 text-center">
+                <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-rose-500/30 to-amber-500/20 border border-rose-300/25 text-rose-300 mb-4 shadow-lg">
+                  <Heart className="h-6 w-6 fill-rose-400 text-rose-400" />
+                </div>
+                <h3 className="font-romantic text-4xl sm:text-5xl font-bold tracking-tight">
+                  That was {album.year}
+                </h3>
+                <p className="mt-2 max-w-md font-romantic italic text-base sm:text-lg text-white/80">
+                  {bookData.stats.totalCount.toLocaleString()} cherished memories — kept safe forever.
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  {onJumpToTimelineYear && (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onJumpToTimelineYear(album.year);
+                      }}
+                      className="rounded-full bg-white text-zinc-950 hover:bg-white/90"
+                    >
+                      <Calendar className="h-4 w-4" />
+                      <span>Jump to {album.year} in Timeline</span>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => goToSpread(1)}
+                    className="rounded-full border-white/20 bg-transparent text-white hover:bg-white/10"
+                  >
+                    Back to Prologue
+                  </Button>
+                </div>
+
+                {onSelectYear && (adjacentYears.newer || adjacentYears.older) && (
+                  <div className="mt-8 flex items-center gap-3 pt-6 border-t border-white/10">
+                    {adjacentYears.newer && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="rounded-full text-white/80 hover:text-white hover:bg-white/10"
+                        onClick={() => onSelectYear(adjacentYears.newer!)}
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                        <span>{adjacentYears.newer.year} Book</span>
+                      </Button>
+                    )}
+                    {adjacentYears.older && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="rounded-full text-white/80 hover:text-white hover:bg-white/10"
+                        onClick={() => onSelectYear(adjacentYears.older!)}
+                      >
+                        <span>{adjacentYears.older.year} Book</span>
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </motion.div>
         </div>
 
         <button
