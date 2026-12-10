@@ -349,18 +349,31 @@ export function YearlyAlbumBookModal({
     },
   });
 
+  // Preload all book page thumbnails as soon as the book opens so every page is ready before turning
   useEffect(() => {
-    if (!mergedBookData) return;
-    [spreads[spreadIndex + 1], spreads[spreadIndex + 2]].forEach((nextSpread) => {
-      if (nextSpread?.kind === 'chapter') {
-        const ch = mergedBookData.chapters[nextSpread.chapterIndex];
-        ch?.items.slice(0, 13).forEach((item) => {
-          const img = new Image();
-          img.src = `/api/media/${item.id}/thumbnail`;
-        });
+    if (allBookPhotos.length === 0) return;
+    let cancelled = false;
+    const batchSize = 12;
+    let cursor = 0;
+
+    const preloadNextBatch = () => {
+      if (cancelled || cursor >= allBookPhotos.length) return;
+      const slice = allBookPhotos.slice(cursor, cursor + batchSize);
+      cursor += batchSize;
+      slice.forEach((item) => {
+        const img = new Image();
+        img.src = `/api/media/${item.id}/thumbnail`;
+      });
+      if (cursor < allBookPhotos.length) {
+        window.setTimeout(preloadNextBatch, 120);
       }
-    });
-  }, [spreadIndex, spreads, mergedBookData]);
+    };
+
+    preloadNextBatch();
+    return () => {
+      cancelled = true;
+    };
+  }, [allBookPhotos]);
 
   useEffect(() => {
     if (viewerIndex !== null) return;
@@ -567,7 +580,7 @@ export function YearlyAlbumBookModal({
           <ChevronLeft className="h-5 w-5" />
         </button>
 
-        {/* 3D Open Book Container — pops smoothly from bookshelf and returns on close */}
+        {/* Outer FLIP Container — handles pop-out / fly-back ONLY (no preserve-3d here so 3D children never flatten!) */}
         <motion.div
           initial={
             reducedMotion
@@ -577,7 +590,6 @@ export function YearlyAlbumBookModal({
                   y: flyOffset.y,
                   scale: flyOffset.scale,
                   opacity: 0.35,
-                  rotateY: -14,
                 }
           }
           animate={
@@ -587,26 +599,28 @@ export function YearlyAlbumBookModal({
                   y: flyOffset.y,
                   scale: flyOffset.scale,
                   opacity: 0,
-                  rotateY: -12,
                 }
               : {
                   x: 0,
                   y: 0,
                   scale: 1,
                   opacity: 1,
-                  rotateY: 0,
                 }
           }
           transition={{
             duration: isClosing ? 0.56 : 0.72,
             ease: [0.22, 1, 0.36, 1],
           }}
-          style={{ perspective: '2200px', transformStyle: 'preserve-3d' }}
           className={cn(
             'relative w-full h-full flex items-center justify-center',
             currentSpread.kind === 'cover' || currentSpread.kind === 'back' ? 'max-w-xl' : 'max-w-[1600px]',
           )}
         >
+          {/* Static 3D Stage — zero transform/opacity on this wrapper so perspective + preserve-3d always work */}
+          <div
+            style={{ perspective: '2000px', transformStyle: 'preserve-3d' }}
+            className="relative w-full h-full"
+          >
           {/* Base Book Spread (constant key so React never remounts mid-turn) */}
           <motion.div
             key="book-stage-base"
@@ -830,8 +844,8 @@ export function YearlyAlbumBookModal({
             <motion.div
               key={turnState.id}
               aria-hidden="true"
-              initial={{ rotateY: 0, z: 4 }}
-              animate={{ rotateY: turnState.dir > 0 ? -180 : 180, z: 4 }}
+              initial={{ rotateY: 0, z: 24 }}
+              animate={{ rotateY: turnState.dir > 0 ? -180 : 180, z: 24 }}
               transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
               onAnimationComplete={() =>
                 setTurnState((cur) => (cur?.id === turnState.id ? null : cur))
@@ -870,6 +884,7 @@ export function YearlyAlbumBookModal({
               </div>
             </motion.div>
           )}
+          </div>
         </motion.div>
 
         <button
