@@ -8,7 +8,6 @@ import {
   Download,
   ExternalLink,
   FolderPlus,
-  Heart,
   Info,
   Loader2,
   Maximize2,
@@ -16,6 +15,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
+import { HeartBurstButton } from '@/components/ui/HeartBurstButton';
 import { useSpace } from '@/context/SpaceContext';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -559,21 +559,13 @@ export function MediaViewerModal({
 
           {/* Center Pill: Favorite | Info (ⓘ) | Add to Album */}
           <div className="pointer-events-auto flex items-center gap-1 md:gap-2 rounded-full border border-white/15 bg-zinc-900/85 backdrop-blur-md px-2 py-1 md:px-3 md:py-1.5 shadow-xl">
-            <button
-              type="button"
-              onClick={() => onToggleFavorite(item.id)}
-              aria-label="Favorite"
-              aria-pressed={item.isFavorite}
-              className="flex h-10 w-11 md:h-10 md:w-14 items-center justify-center rounded-full hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-all"
-            >
-              <Heart
-                aria-hidden="true"
-                className={cn(
-                  'h-5 w-5 md:h-[22px] md:w-[22px]',
-                  item.isFavorite ? 'fill-rose-500 text-rose-500' : 'text-white',
-                )}
-              />
-            </button>
+            <HeartBurstButton
+              isFavorite={item.isFavorite}
+              onToggle={() => onToggleFavorite(item.id)}
+              ariaLabel="Favorite"
+              className="h-10 w-11 md:h-10 md:w-14 text-white hover:bg-white/10 active:scale-95 transition-all"
+              iconClassName="h-5 w-5 md:h-[22px] md:w-[22px]"
+            />
 
             <button
               type="button"

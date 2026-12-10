@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { Heart, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { ThumbImage } from '@/components/media/ThumbImage';
+import { HeartBurstButton } from '@/components/ui/HeartBurstButton';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
 import type { YearBookChapter } from './yearBookTypes';
@@ -19,48 +20,62 @@ function PhotoFrame({
   index,
   className,
   onOpenPhoto,
+  onToggleFavorite,
   reducedMotion,
 }: {
   item: MediaFileItem;
   index: number;
   className?: string;
   onOpenPhoto: (item: MediaFileItem) => void;
+  onToggleFavorite?: (mediaId: string) => void;
   reducedMotion: boolean | null;
 }) {
+  const tiltDeg = index % 2 === 0 ? -0.6 : 0.6;
   return (
-    <motion.button
-      type="button"
-      onClick={() => onOpenPhoto(item)}
-      initial={reducedMotion ? false : { opacity: 0, y: 10, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.35, delay: Math.min(index * 0.06, 0.3) }}
-      whileHover={reducedMotion ? undefined : { scale: 1.015 }}
+    <motion.div
+      initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.96, rotate: tiltDeg }}
+      animate={{ opacity: 1, y: 0, scale: 1, rotate: tiltDeg }}
+      whileHover={reducedMotion ? undefined : { scale: 1.02, rotate: 0 }}
+      transition={{ duration: 0.38, delay: Math.min(index * 0.06, 0.3) }}
       className={cn(
-        'group relative overflow-hidden rounded-xl border border-black/10 dark:border-white/10 bg-muted shadow-sm text-left',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+        'group relative overflow-hidden rounded-xl border border-black/10 dark:border-white/10 bg-muted shadow-md hover:romantic-glow transition-shadow',
         className,
       )}
-      aria-label={`View photo ${item.fileName}`}
     >
-      <ThumbImage
-        mediaId={item.id}
-        alt={item.fileName}
-        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/75 via-black/20 to-transparent opacity-80 group-hover:opacity-100 transition-opacity"
-      />
-      {item.isFavorite && (
-        <span className="absolute top-2 right-2 rounded-full bg-black/50 p-1 text-rose-400 backdrop-blur-sm">
-          <Heart className="h-3 w-3 fill-current" />
-        </span>
+      <button
+        type="button"
+        onClick={() => onOpenPhoto(item)}
+        className="block h-full w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+        aria-label={`View photo ${item.fileName}`}
+      >
+        <ThumbImage
+          mediaId={item.id}
+          alt={item.fileName}
+          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 via-black/25 to-transparent opacity-85 group-hover:opacity-100 transition-opacity"
+        />
+        <div className="absolute inset-x-0 bottom-0 p-2.5 text-xs font-medium text-white/95 truncate flex items-center gap-1.5">
+          {item.gps?.city && <MapPin className="h-3 w-3 shrink-0 text-rose-300" />}
+          <span className="truncate font-romantic italic text-sm">{formatPhotoCaption(item)}</span>
+        </div>
+      </button>
+
+      {onToggleFavorite && (
+        <HeartBurstButton
+          isFavorite={item.isFavorite}
+          onToggle={(e) => {
+            e.stopPropagation();
+            onToggleFavorite(item.id);
+          }}
+          ariaLabel={item.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+          className="absolute top-2 right-2 h-8 w-8 bg-black/45 text-white backdrop-blur-sm hover:bg-black/65"
+          iconClassName="h-4 w-4"
+        />
       )}
-      <div className="absolute inset-x-0 bottom-0 p-2.5 text-[11px] font-medium text-white/95 truncate flex items-center gap-1">
-        {item.gps?.city && <MapPin className="h-3 w-3 shrink-0 text-white/80" />}
-        <span className="truncate">{formatPhotoCaption(item)}</span>
-      </div>
-    </motion.button>
+    </motion.div>
   );
 }
 
@@ -70,12 +85,14 @@ export function YearBookPhotoSpread({
   leftPageNumber,
   rightPageNumber,
   onOpenPhoto,
+  onToggleFavorite,
 }: {
   year: number;
   chapter: YearBookChapter;
   leftPageNumber: number;
   rightPageNumber: number;
   onOpenPhoto: (item: MediaFileItem) => void;
+  onToggleFavorite?: (mediaId: string) => void;
 }) {
   const reducedMotion = useReducedMotion();
   const [hero, ...rest] = chapter.items;
@@ -89,12 +106,14 @@ export function YearBookPhotoSpread({
         <div className="space-y-3 flex-1 flex flex-col">
           <div className="flex items-baseline justify-between gap-2">
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-rose-500/80 dark:text-rose-300/80">
                 Chapter · {year}
               </div>
-              <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">{chapter.label}</h3>
+              <h3 className="font-romantic text-3xl sm:text-4xl font-bold tracking-tight">
+                {chapter.label}
+              </h3>
             </div>
-            <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+            <span className="rounded-full bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-600 dark:text-rose-300">
               {chapter.totalInMonth} {chapter.totalInMonth === 1 ? 'memory' : 'memories'}
             </span>
           </div>
@@ -105,6 +124,7 @@ export function YearBookPhotoSpread({
                 item={hero}
                 index={0}
                 onOpenPhoto={onOpenPhoto}
+                onToggleFavorite={onToggleFavorite}
                 reducedMotion={reducedMotion}
                 className="min-h-[180px] sm:min-h-[220px] h-full w-full"
               />
@@ -113,6 +133,7 @@ export function YearBookPhotoSpread({
                   item={leftExtra}
                   index={1}
                   onOpenPhoto={onOpenPhoto}
+                  onToggleFavorite={onToggleFavorite}
                   reducedMotion={reducedMotion}
                   className="min-h-[120px] h-full w-full"
                 />
@@ -153,6 +174,7 @@ export function YearBookPhotoSpread({
                   item={item}
                   index={idx + 2}
                   onOpenPhoto={onOpenPhoto}
+                  onToggleFavorite={onToggleFavorite}
                   reducedMotion={reducedMotion}
                   className={cn(
                     'h-full w-full min-h-[120px]',

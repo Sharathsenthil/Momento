@@ -8,8 +8,10 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Heart,
   Loader2,
-  Sparkles,
+  Pause,
+  Play,
   X,
 } from 'lucide-react';
 import { ThumbImage } from '@/components/media/ThumbImage';
@@ -22,6 +24,13 @@ import type { MediaFileItem } from '@/types';
 import { YearBookGraphicalSpread } from './YearBookGraphicalSpread';
 import { YearBookPhotoSpread } from './YearBookPhotoSpread';
 import type { YearAlbumSummary, YearBookResponse } from './yearBookTypes';
+
+const AMBIENT_MOTES = [
+  { left: '8%', top: '18%', size: 120, color: 'bg-rose-500/15', duration: 9 },
+  { left: '82%', top: '22%', size: 140, color: 'bg-amber-400/15', duration: 11 },
+  { left: '16%', top: '76%', size: 130, color: 'bg-pink-500/10', duration: 10 },
+  { left: '78%', top: '74%', size: 150, color: 'bg-rose-400/15', duration: 12 },
+];
 
 type SpreadEntry =
   | { kind: 'cover'; key: string; label: string }
@@ -50,12 +59,14 @@ export function YearlyAlbumBookModal({
   const [spreadIndex, setSpreadIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [autoPlay, setAutoPlay] = useState(false);
 
   // Reset to cover when switching years
   useEffect(() => {
     setSpreadIndex(0);
     setDirection(1);
     setViewerIndex(null);
+    setAutoPlay(false);
   }, [album.year]);
 
   const bookQuery = useQuery({
@@ -107,6 +118,17 @@ export function YearlyAlbumBookModal({
   const goPrev = useCallback(() => {
     if (canPrev) goToSpread(spreadIndex - 1);
   }, [canPrev, goToSpread, spreadIndex]);
+
+  // Auto-flip story mode
+  useEffect(() => {
+    if (!autoPlay || viewerIndex !== null || !bookData) return;
+    if (!canNext) {
+      setAutoPlay(false);
+      return;
+    }
+    const timer = window.setTimeout(goNext, 5500);
+    return () => window.clearTimeout(timer);
+  }, [autoPlay, canNext, goNext, viewerIndex, bookData, spreadIndex]);
 
   const jumpToMonth = useCallback(
     (month: number) => {
@@ -202,22 +224,28 @@ export function YearlyAlbumBookModal({
       }
     : {
         enter: (dir: number) => ({
-          opacity: 0,
-          rotateY: dir > 0 ? 22 : -22,
-          x: dir > 0 ? 48 : -48,
-          scale: 0.97,
+          opacity: 0.15,
+          rotateY: dir > 0 ? 68 : -68,
+          skewY: dir > 0 ? 1.5 : -1.5,
+          x: dir > 0 ? 72 : -72,
+          scale: 0.94,
+          transformOrigin: dir > 0 ? 'left center' : 'right center',
         }),
         center: {
           opacity: 1,
           rotateY: 0,
+          skewY: 0,
           x: 0,
           scale: 1,
+          transformOrigin: 'center center',
         },
         exit: (dir: number) => ({
           opacity: 0,
-          rotateY: dir > 0 ? -22 : 22,
-          x: dir > 0 ? -48 : 48,
-          scale: 0.97,
+          rotateY: dir > 0 ? -78 : 78,
+          skewY: dir > 0 ? -1.8 : 1.8,
+          x: dir > 0 ? -72 : 72,
+          scale: 0.93,
+          transformOrigin: dir > 0 ? 'left center' : 'right center',
         }),
       };
 
@@ -226,16 +254,34 @@ export function YearlyAlbumBookModal({
       role="dialog"
       aria-modal="true"
       aria-label={`${album.year} Yearly Album Book`}
-      className="fixed inset-0 z-50 flex flex-col bg-zinc-950/90 backdrop-blur-md text-foreground"
+      className="fixed inset-0 z-50 flex flex-col bg-zinc-950/92 backdrop-blur-md text-foreground overflow-hidden"
     >
+      {/* Floating Candlelight Bokeh */}
+      {!reducedMotion &&
+        AMBIENT_MOTES.map((mote, i) => (
+          <motion.div
+            key={i}
+            aria-hidden="true"
+            animate={{
+              y: [0, -18, 0],
+              x: [0, i % 2 === 0 ? 12 : -12, 0],
+              scale: [1, 1.12, 1],
+              opacity: [0.45, 0.75, 0.45],
+            }}
+            transition={{ duration: mote.duration, repeat: Infinity, ease: 'easeInOut' }}
+            style={{ left: mote.left, top: mote.top, width: mote.size, height: mote.size }}
+            className={cn('pointer-events-none absolute rounded-full blur-3xl', mote.color)}
+          />
+        ))}
+
       {/* Top Bar */}
-      <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 text-white">
+      <div className="relative z-10 flex items-center justify-between gap-3 px-4 py-3 sm:px-6 text-white">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10">
-            <BookOpen className="h-4 w-4 text-amber-300" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300">
+            <BookOpen className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm sm:text-base font-semibold tracking-tight truncate">
+            <div className="font-romantic text-lg sm:text-xl font-semibold tracking-tight truncate">
               {album.year} Album Book
             </div>
             <div className="text-[11px] text-white/65 truncate">
@@ -245,6 +291,23 @@ export function YearlyAlbumBookModal({
         </div>
 
         <div className="flex items-center gap-2">
+          {bookData && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className={cn(
+                'rounded-full border-0 transition-colors',
+                autoPlay
+                  ? 'bg-rose-500/30 text-rose-100 hover:bg-rose-500/40'
+                  : 'bg-white/10 text-white hover:bg-white/20',
+              )}
+              onClick={() => setAutoPlay((v) => !v)}
+            >
+              {autoPlay ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{autoPlay ? 'Pause Story' : 'Relive Story'}</span>
+            </Button>
+          )}
           {onJumpToTimelineYear && (
             <Button
               type="button"
@@ -275,8 +338,8 @@ export function YearlyAlbumBookModal({
       {/* Book Stage */}
       <div
         {...bindDrag()}
-        style={{ perspective: '2200px', touchAction: 'pan-y' }}
-        className="relative flex-1 flex items-center justify-center px-3 py-2 sm:px-8 sm:py-4 overflow-hidden"
+        style={{ perspective: '2600px', touchAction: 'pan-y' }}
+        className="relative z-10 flex-1 flex items-center justify-center px-3 py-2 sm:px-8 sm:py-4 overflow-hidden"
       >
         {/* Left/Right Desktop Flip Buttons */}
         <button
@@ -302,7 +365,7 @@ export function YearlyAlbumBookModal({
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ duration: reducedMotion ? 0.18 : 0.42, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: reducedMotion ? 0.18 : 0.62, ease: [0.16, 1, 0.3, 1] }}
               style={{ transformStyle: 'preserve-3d' }}
               className={cn(
                 'relative w-full h-full overflow-y-auto md:overflow-hidden rounded-2xl sm:rounded-3xl shadow-2xl border',
@@ -311,6 +374,17 @@ export function YearlyAlbumBookModal({
                   : 'border-stone-200/80 dark:border-white/10 bg-[#faf7f2] dark:bg-zinc-900 text-foreground',
               )}
             >
+              {/* Sweeping fluid page-turn light & shadow sheen */}
+              {!reducedMotion && (
+                <motion.div
+                  key={`sheen-${currentSpread.key}`}
+                  aria-hidden="true"
+                  initial={{ x: direction > 0 ? '100%' : '-100%', opacity: 0.45 }}
+                  animate={{ x: direction > 0 ? '-120%' : '120%', opacity: 0 }}
+                  transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 dark:via-amber-200/15 to-transparent z-30"
+                />
+              )}
               {/* Center Book Spine Crease Shadow on two-page spreads */}
               {(currentSpread.kind === 'graphical' || currentSpread.kind === 'chapter') && (
                 <div
@@ -342,11 +416,20 @@ export function YearlyAlbumBookModal({
                     aria-hidden="true"
                     className="absolute inset-y-0 left-0 w-4 bg-gradient-to-r from-black/70 via-white/15 to-transparent"
                   />
+                  {/* Gold-foil cover shimmer */}
+                  {!reducedMotion && (
+                    <motion.div
+                      aria-hidden="true"
+                      animate={{ x: ['-120%', '160%'] }}
+                      transition={{ duration: 4.5, repeat: Infinity, repeatDelay: 2.5, ease: 'easeInOut' }}
+                      className="pointer-events-none absolute inset-y-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-amber-200/20 to-transparent"
+                    />
+                  )}
 
                   <div className="relative z-10 flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-md px-3 py-1 text-xs font-medium text-white">
-                      <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                      Annual Photo Book
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/25 border border-rose-300/25 backdrop-blur-md px-3 py-1 text-xs font-medium text-rose-100">
+                      <Heart className="h-3.5 w-3.5 fill-rose-400 text-rose-400" />
+                      Annual Keepsake
                     </span>
                     <span className="rounded-full bg-black/40 backdrop-blur-md px-3 py-1 text-xs text-white/85">
                       {album.count.toLocaleString()} {album.count === 1 ? 'item' : 'items'}
@@ -355,15 +438,14 @@ export function YearlyAlbumBookModal({
 
                   <div className="relative z-10 space-y-4">
                     <div>
-                      <div className="text-xs uppercase tracking-[0.25em] text-amber-300/90 font-semibold">
-                        DriveLens Collection
+                      <div className="text-xs uppercase tracking-[0.25em] text-amber-200/90 font-semibold">
+                        Chapters Written in Light
                       </div>
-                      <h2 className="mt-1 text-5xl sm:text-7xl font-bold tracking-tight text-white">
+                      <h2 className="mt-1 font-romantic text-6xl sm:text-8xl font-bold tracking-tight text-white leading-none">
                         {album.year}
                       </h2>
-                      <p className="mt-2 text-sm text-white/80 max-w-sm">
-                        A curated look back at your favorite moments, places, and milestones from{' '}
-                        {album.year}.
+                      <p className="mt-2 font-romantic italic text-base sm:text-lg text-white/85 max-w-sm">
+                        Every frame a heartbeat, every month a story worth keeping forever.
                       </p>
                     </div>
 
@@ -415,21 +497,22 @@ export function YearlyAlbumBookModal({
                     const idx = allBookPhotos.findIndex((p) => p.id === item.id);
                     if (idx !== -1) setViewerIndex(idx);
                   }}
+                  onToggleFavorite={(id) => favoriteMutation.mutate(id)}
                 />
               )}
 
               {currentSpread.kind === 'back' && bookData && (
                 <div className="relative flex h-full w-full flex-col items-center justify-center p-8 text-center">
-                  <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-300 mb-4">
-                    <BookOpen className="h-6 w-6" />
+                  <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-rose-500/30 to-amber-500/20 border border-rose-300/25 text-rose-300 mb-4 shadow-lg">
+                    <Heart className="h-6 w-6 fill-rose-400 text-rose-400" />
                   </div>
-                  <h3 className="text-3xl sm:text-4xl font-bold tracking-tight">
+                  <h3 className="font-romantic text-4xl sm:text-5xl font-bold tracking-tight">
                     That was {album.year}
                   </h3>
-                  <p className="mt-2 max-w-md text-sm text-white/75">
+                  <p className="mt-2 max-w-md font-romantic italic text-base sm:text-lg text-white/80">
                     {bookData.stats.totalCount.toLocaleString()} memories captured across{' '}
                     {bookData.stats.monthsActive}{' '}
-                    {bookData.stats.monthsActive === 1 ? 'month' : 'months'}.
+                    {bookData.stats.monthsActive === 1 ? 'month' : 'months'} — cherished forever.
                   </p>
 
                   <div className="mt-6 flex flex-wrap items-center justify-center gap-3">

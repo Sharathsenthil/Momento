@@ -111,6 +111,12 @@
     height: 0;
     width: 0;
   }
+  .font-romantic {
+    font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  }
+  .romantic-glow {
+    box-shadow: 0 12px 40px -12px hsl(346 77% 58% / 0.25), 0 4px 18px -6px hsl(32 95% 55% / 0.2);
+  }
 }
 
 

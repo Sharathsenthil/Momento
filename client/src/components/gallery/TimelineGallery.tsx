@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import { Check, ChevronDown, ChevronRight, Loader2, Play } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Heart, Loader2, Play } from 'lucide-react';
 import { ThumbImage } from '@/components/media/ThumbImage';
 import { cn } from '@/lib/utils';
 import type { MediaFileItem } from '@/types';
@@ -190,6 +190,15 @@ const GalleryMediaTile = memo(function GalleryMediaTile({
           )}
         >
           <Check className="h-3.5 w-3.5 stroke-[3]" />
+        </div>
+      )}
+
+      {!selectionMode && item.isFavorite && (
+        <div
+          aria-hidden="true"
+          className="absolute top-2 left-2 flex h-5 w-5 items-center justify-center rounded-full bg-black/45 backdrop-blur-sm text-rose-400"
+        >
+          <Heart className="h-3 w-3 fill-rose-500 text-rose-500" />
         </div>
       )}
 
