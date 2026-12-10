@@ -185,27 +185,8 @@ export function YearlyAlbumBookModal({
     };
   }, [isCustom, yearBookQuery.data, customAlbumQuery.data, bookSeed]);
 
-  const mergedBookData = useMemo<YearBookResponse | undefined>(() => {
-    if (!bookData) return undefined;
-    if (isCustom || bookData.chapters.length <= 1) return bookData;
-    // Combine sparse chapters (< 3 photos) with their neighbor up to 13 photos so no spread has only 1-2 photos
-    const merged: YearBookChapter[] = [];
-    for (const ch of bookData.chapters) {
-      const prev = merged[merged.length - 1];
-      if (prev && (prev.items.length < 3 || ch.items.length < 3)) {
-        const combined = [...prev.items, ...ch.items].slice(0, 13);
-        merged[merged.length - 1] = {
-          ...prev,
-          label: prev.label.includes(ch.label) ? prev.label : `${prev.label} & ${ch.label}`,
-          totalInMonth: prev.totalInMonth + ch.totalInMonth,
-          items: combined,
-        };
-      } else {
-        merged.push({ ...ch });
-      }
-    }
-    return { ...bookData, chapters: merged };
-  }, [bookData, isCustom]);
+  // Every month with photos gets its own separate pages (only months with 0 photos are skipped)
+  const mergedBookData = bookData;
 
   const isLoading = isCustom ? customAlbumQuery.isLoading : yearBookQuery.isLoading;
   const isError = isCustom ? customAlbumQuery.isError : yearBookQuery.isError;
