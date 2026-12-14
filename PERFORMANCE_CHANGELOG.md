@@ -203,3 +203,6 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 
 ## Public /privacy page
 - Static, public `PrivacyPage` route (`/privacy`), lazy-free tiny component, no data fetching. Needed as the privacy policy URL so the Google OAuth consent screen can be published (avoids 7-day refresh-token expiry). No performance impact.
+
+## Public /about page
+- Tiny static `AboutPage` at `/about` (no data fetching) used as the Google OAuth home page URL, since `/` redirects to login. No performance impact.
