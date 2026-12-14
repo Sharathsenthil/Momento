@@ -49,11 +49,15 @@ export const ThumbImage = memo(function ThumbImage({
       setFailed(true);
       return;
     }
-    const delay = THUMB_RETRY_DELAYS_MS[attempt];
+    const jitter = Math.floor(Math.random() * 600);
+    const delay = THUMB_RETRY_DELAYS_MS[attempt] + jitter;
     if (attempt === 0) {
       void refreshSessionIfNeeded().then((refreshed) => {
         window.clearTimeout(timerRef.current);
-        timerRef.current = window.setTimeout(() => setAttempt((a) => a + 1), refreshed ? 100 : delay);
+        timerRef.current = window.setTimeout(
+          () => setAttempt((a) => a + 1),
+          refreshed ? 100 + Math.floor(Math.random() * 250) : delay,
+        );
       });
       return;
     }

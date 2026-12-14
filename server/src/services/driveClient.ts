@@ -10,9 +10,16 @@ export async function withRetry<T>(fn: () => Promise<T>, maxRetries = 4): Promis
     try {
       return await fn();
     } catch (err: unknown) {
-      const status = (err as { code?: number; response?: { status?: number } })?.response?.status ??
-        (err as { code?: number })?.code;
-      const isRetryable = status === 429 || status === 500 || status === 502 || status === 503;
+      const e = err as { code?: number | string; response?: { status?: number } };
+      const status = e?.response?.status ?? e?.code;
+      const isRetryable =
+        status === 429 ||
+        status === 500 ||
+        status === 502 ||
+        status === 503 ||
+        status === 'ECONNRESET' ||
+        status === 'ETIMEDOUT' ||
+        status === 'EAI_AGAIN';
       if (!isRetryable || attempt >= maxRetries) {
         throw err;
       }
@@ -21,6 +28,23 @@ export async function withRetry<T>(fn: () => Promise<T>, maxRetries = 4): Promis
       await new Promise((resolve) => setTimeout(resolve, backoffMs));
     }
   }
+}
+
+function isPermanentOAuthError(err: unknown): boolean {
+  const e = err as {
+    message?: string;
+    response?: { status?: number; data?: { error?: string } };
+  };
+  const oauthErr = e?.response?.data?.error?.toLowerCase();
+  if (
+    oauthErr === 'invalid_grant' ||
+    oauthErr === 'invalid_client' ||
+    oauthErr === 'unauthorized_client'
+  ) {
+    return true;
+  }
+  const msg = (e?.message || '').toLowerCase();
+  return msg.includes('invalid_grant') || msg.includes('token has been expired or revoked');
 }
 
 export async function getDriveClientForAccount(
@@ -78,19 +102,31 @@ export async function getDriveClientForAccount(
 
   if (needsRefresh) {
     try {
-      const res = await oauth2Client.getAccessToken();
+      const res = await withRetry(() => oauth2Client.getAccessToken(), 3);
       if (res.token) {
-        account.encryptedAccessToken = encryptToken(res.token);
-        account.status = 'active';
-        await account.save();
+        const expiryDate = oauth2Client.credentials.expiry_date;
+        const update: Partial<IGoogleAccount> = {
+          encryptedAccessToken: encryptToken(res.token),
+          status: 'active',
+          tokenExpiry: new Date(expiryDate || Date.now() + 55 * 60_000),
+        };
+        await GoogleAccount.updateOne({ _id: account._id }, { $set: update });
       }
     } catch (err) {
-      account.status = 'expired';
-      await account.save();
+      if (isPermanentOAuthError(err)) {
+        await GoogleAccount.updateOne({ _id: account._id }, { $set: { status: 'expired' } }).catch(
+          () => undefined,
+        );
+        throw new AppError(
+          401,
+          'GOOGLE_TOKEN_EXPIRED',
+          `Google authorization expired for ${account.email}. Please reauthorize.`,
+        );
+      }
       throw new AppError(
-        401,
-        'GOOGLE_TOKEN_EXPIRED',
-        `Google authorization expired for ${account.email}. Please reauthorize.`,
+        503,
+        'GOOGLE_REFRESH_UNAVAILABLE',
+        `Temporary error refreshing Google access for ${account.email}. Please retry.`,
       );
     }
   }

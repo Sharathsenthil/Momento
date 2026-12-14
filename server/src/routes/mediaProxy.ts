@@ -295,16 +295,14 @@ router.get('/:id/thumbnail', async (req, res, next) => {
       });
 
       if (driveThumb) {
-        const wrote = await runDeduplicatedCacheTask(`thumb:${String(media._id)}`, async () => {
+        void runDeduplicatedCacheTask(`thumb:${String(media._id)}`, async () => {
           try {
             return await persistPreviewBufferAsWebp(driveThumb.buffer, expectedThumbPath, 480, 80);
           } catch {
             return false;
           }
         });
-        return wrote
-          ? ({ kind: 'file' } as const)
-          : ({ kind: 'buffer', buffer: driveThumb.buffer, contentType: driveThumb.contentType } as const);
+        return { kind: 'buffer', buffer: driveThumb.buffer, contentType: driveThumb.contentType } as const;
       }
 
       // Last resort for images: stream from Drive to temp file under bounded concurrency
@@ -345,7 +343,7 @@ router.get('/:id/thumbnail', async (req, res, next) => {
     }
     if (generated.kind === 'buffer') {
       res.setHeader('Content-Type', generated.contentType);
-      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader('Cache-Control', 'private, max-age=604800');
       res.send(generated.buffer);
       return;
     }

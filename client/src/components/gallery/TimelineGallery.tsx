@@ -165,6 +165,7 @@ const GalleryMediaTile = memo(function GalleryMediaTile({
       <ThumbImage
         mediaId={item.id}
         alt={item.fileName}
+        priority
         className={cn(
           'h-full w-full object-cover transition-transform duration-200',
           !selectionMode && 'group-hover:scale-[1.03]',

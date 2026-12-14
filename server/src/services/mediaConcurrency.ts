@@ -32,7 +32,7 @@ export async function runWithMediaSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-const MAX_THUMB_SLOTS = env.NODE_ENV === 'production' ? 4 : 6;
+const MAX_THUMB_SLOTS = env.NODE_ENV === 'production' ? 8 : 10;
 let activeThumbSlots = 0;
 const thumbWaitQueue: Array<() => void> = [];
 
