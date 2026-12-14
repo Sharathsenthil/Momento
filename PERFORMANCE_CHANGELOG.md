@@ -206,3 +206,6 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 
 ## Public /about page
 - Tiny static `AboutPage` at `/about` (no data fetching) used as the Google OAuth home page URL, since `/` redirects to login. No performance impact.
+
+## Google Search Console verification file
+- Added static `client/public/googlec8c36fbf7b1ec2a7.html` (one line, served from the site root) to prove domain ownership for Google OAuth branding verification. Must stay deployed. No performance impact.
