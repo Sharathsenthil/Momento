@@ -32,9 +32,36 @@ export async function runWithMediaSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-const MAX_THUMB_SLOTS = env.NODE_ENV === 'production' ? 8 : 10;
+const MAX_THUMB_SLOTS = env.NODE_ENV === 'production' ? 4 : 6;
 let activeThumbSlots = 0;
 const thumbWaitQueue: Array<() => void> = [];
+
+const MAX_BG_WEBP_SLOTS = 2;
+const MAX_BG_WEBP_QUEUE = 12;
+let activeBgWebpSlots = 0;
+const bgWebpQueue: Array<() => void> = [];
+
+/**
+ * Bounds background WebP disk-cache writes after a thumbnail buffer has already been sent,
+ * dropping excess writes when the queue is full so a 512 MB host never OOMs under burst load.
+ */
+export async function runWithBgWebpSlot(task: () => Promise<boolean>): Promise<boolean> {
+  if (activeBgWebpSlots >= MAX_BG_WEBP_SLOTS) {
+    if (bgWebpQueue.length >= MAX_BG_WEBP_QUEUE) return false;
+    await new Promise<void>((resolve) => {
+      bgWebpQueue.push(resolve);
+    });
+  } else {
+    activeBgWebpSlots += 1;
+  }
+  try {
+    return await task();
+  } finally {
+    const next = bgWebpQueue.shift();
+    if (next) next();
+    else activeBgWebpSlots -= 1;
+  }
+}
 
 /**
  * Bounds concurrent cold thumbnail generation (Drive CDN fetch + small WebP encode). Without a

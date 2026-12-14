@@ -12,6 +12,7 @@ import { MediaFile } from '../models/MediaFile.js';
 import { getCachedDriveClient, getDriveClientForAccount, withRetry } from '../services/driveClient.js';
 import {
   convertImageToWebpFile,
+  runWithBgWebpSlot,
   runWithMediaSlot,
   runWithThumbSlot,
 } from '../services/mediaConcurrency.js';
@@ -295,13 +296,15 @@ router.get('/:id/thumbnail', async (req, res, next) => {
       });
 
       if (driveThumb) {
-        void runDeduplicatedCacheTask(`thumb:${String(media._id)}`, async () => {
-          try {
-            return await persistPreviewBufferAsWebp(driveThumb.buffer, expectedThumbPath, 480, 80);
-          } catch {
-            return false;
-          }
-        });
+        void runDeduplicatedCacheTask(`thumb:${String(media._id)}`, () =>
+          runWithBgWebpSlot(async () => {
+            try {
+              return await persistPreviewBufferAsWebp(driveThumb.buffer, expectedThumbPath, 480, 80);
+            } catch {
+              return false;
+            }
+          }),
+        );
         return { kind: 'buffer', buffer: driveThumb.buffer, contentType: driveThumb.contentType } as const;
       }
 
