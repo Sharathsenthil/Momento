@@ -340,7 +340,7 @@ export function AppShell() {
   );
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex overflow-x-clip">
+    <div className="min-h-screen bg-transparent text-foreground flex overflow-x-clip">
       {/* Desktop Sidebar (fixed to viewport so it never scrolls with content) */}
       <aside className="hidden lg:block lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 w-72 shrink-0 border-r bg-card/70 backdrop-blur-md">
         {SidebarContent}

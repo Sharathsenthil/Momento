@@ -66,10 +66,10 @@ function SakuraTree() {
   return (
     <div
       aria-hidden="true"
-      className="love-sakura-tree pointer-events-none absolute bottom-0 left-0 hidden h-[min(58vh,540px)] md:block"
+      className="love-sakura-tree pointer-events-none absolute bottom-0 left-0 hidden h-[min(62vh,560px)] md:block opacity-85"
     >
       <div className="absolute inset-0 -z-10 rounded-full bg-pink-200/40 blur-3xl" />
-      <svg viewBox="-60 40 1080 860" className="h-full w-auto" role="presentation">
+      <svg viewBox="-80 -60 1180 960" className="h-full w-auto overflow-visible" role="presentation">
         <defs>
           <linearGradient id="sk-trunk" x1="0" x2="1">
             <stop offset="0" stopColor="#2b1a22" />

@@ -83,8 +83,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         syncFromUser,
       }}
     >
-      {children}
       <LoveThemeAtmosphere active={resolvedTheme === 'love'} />
+      <div className="relative z-10">{children}</div>
     </ThemeContext.Provider>
   );
 }
