@@ -192,3 +192,8 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 - **Fix (3D turn missing after reload):** after a reload the next spread's thumbnails weren't loaded, so the turning leaf showed blank pages and the turn looked skipped. `bookImagePreload.ts` fetches + decodes thumbnails (retained, capped at 80); `goToSpread` now waits for the destination photos (max 2.5 s, "Open Book" shows a spinner meanwhile) before starting the turn. Book data arrival also preloads the first three spreads.
 - **Love theme:** `LoveThemeAtmosphere` adds a static SVG sakura tree (about 300 `<use>` blossoms, bottom-left, hidden below `md`) and falling petals (18, half on mobile), animated with transform/opacity only; hearts and orbs unchanged; still disabled under reduced motion.
 - **Not verified in a browser.**
+
+## Fix: every gallery tile showing "Tap to retry"
+- **Cause:** `GalleryMediaTile` passed `priority` to `ThumbImage` for every tile (added in 98c9505), making all thumbnails eager + high fetch priority. The whole grid requested at once, overflowing the 4-slot thumbnail queue / Drive CDN, so requests errored and exhausted the 3 retries.
+- **Fix:** removed `priority` from the grid tiles; images are lazy again (`priority` is meant for at most one above-the-fold image).
+- **Not verified in a browser** (no server running here to reproduce).
