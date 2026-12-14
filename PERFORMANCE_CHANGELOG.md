@@ -197,3 +197,8 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 - **Cause:** `GalleryMediaTile` passed `priority` to `ThumbImage` for every tile (added in 98c9505), making all thumbnails eager + high fetch priority. The whole grid requested at once, overflowing the 4-slot thumbnail queue / Drive CDN, so requests errored and exhausted the 3 retries.
 - **Fix:** removed `priority` from the grid tiles; images are lazy again (`priority` is meant for at most one above-the-fold image).
 - **Not verified in a browser** (no server running here to reproduce).
+
+## Lighten sakura scene (desktop thumbnails failing since 872628e)
+- Suspected cause: the always-animated `will-change` tree layer (~300 gradient blossoms) plus a large `blur-3xl` glow and 3D-rotating petals starved image decoding on desktop, so grid thumbnails errored ("Tap to retry"). Mobile hides the tree and was unaffected.
+- Tree is now static (no sway animation), glow is a plain radial gradient instead of a blur, petals reduced 18 -> 10 and no longer rotate in 3D.
+- **Not verified in a browser** — needs confirmation on the PC.
