@@ -200,3 +200,6 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 ## Expired Google account warning banner
 - `AppShell` shows an amber banner above every page when any linked Google account is `expired`/`revoked`, with a Reauthorize button to `/accounts`. Reuses the existing `['google-accounts']` query (60 s stale time), so it adds one small request per minute at most.
 - **Not verified in a browser.**
+
+## Public /privacy page
+- Static, public `PrivacyPage` route (`/privacy`), lazy-free tiny component, no data fetching. Needed as the privacy policy URL so the Google OAuth consent screen can be published (avoids 7-day refresh-token expiry). No performance impact.
