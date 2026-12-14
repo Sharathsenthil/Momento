@@ -71,9 +71,16 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(
         caches.open(THUMB_CACHE).then(async (cache) => {
           const cached = await cache.match(cacheKey);
-          if (cached) return cached;
+          if (cached) {
+            const ct = (cached.headers.get('content-type') || '').toLowerCase();
+            if (!ct.startsWith('text/') && !ct.includes('json')) {
+              return cached;
+            }
+            void cache.delete(cacheKey).catch(() => undefined);
+          }
           const res = await fetch(req);
-          if (res.ok && res.status === 200) {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && res.status === 200 && !ct.startsWith('text/') && !ct.includes('json')) {
             void cache
               .put(cacheKey, res.clone())
               .then(() => {

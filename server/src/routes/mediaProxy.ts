@@ -321,7 +321,8 @@ router.get('/:id/thumbnail', async (req, res, next) => {
               await streamDriveFileToTemp(drive, media.driveFileId, tempSrc);
               await atomicConvertToWebp(tempSrc, expectedThumbPath, 480, 80);
               return true;
-            } catch {
+            } catch (err) {
+              console.error(`[mediaProxy] raw thumb failed for ${String(media._id)}:`, (err as Error)?.message || err);
               return false;
             } finally {
               await fsp.rm(tempSrc, { force: true }).catch(() => undefined);
@@ -352,6 +353,7 @@ router.get('/:id/thumbnail', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     res.status(404).json({ error: { code: 'THUMBNAIL_UNAVAILABLE', message: 'Thumbnail unavailable' } });
   } catch (err) {
+    console.error(`[mediaProxy] thumbnail error for ${req.params.id}:`, (err as Error)?.message || err);
     next(err);
   }
 });

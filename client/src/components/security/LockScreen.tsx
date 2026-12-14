@@ -187,7 +187,10 @@ export function LockScreen() {
           paddingTop: 'max(1rem, env(safe-area-inset-top))',
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
         }}
-        className="fixed top-0 inset-x-0 h-[100dvh] z-50 flex flex-col items-center bg-background px-4 overflow-y-auto"
+        className={cn(
+          'fixed top-0 inset-x-0 h-[100dvh] z-50 flex flex-col items-center px-4 overflow-y-auto',
+          resolvedTheme === 'love' ? 'bg-transparent' : 'bg-background',
+        )}
       >
         <Card className="w-full max-w-md shadow-2xl my-auto">
           <CardHeader className="text-center space-y-2">
@@ -232,7 +235,10 @@ export function LockScreen() {
         paddingTop: 'max(1rem, env(safe-area-inset-top))',
         paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))',
       }}
-      className="fixed top-0 inset-x-0 h-[100dvh] z-50 flex flex-col items-center bg-background px-4 overflow-y-auto select-none"
+      className={cn(
+        'fixed top-0 inset-x-0 h-[100dvh] z-50 flex flex-col items-center px-4 overflow-y-auto select-none',
+        resolvedTheme === 'love' ? 'bg-transparent' : 'bg-background',
+      )}
     >
       <div className="w-full max-w-sm flex flex-col items-center space-y-5 my-auto">
         {!forgotOpen && (
