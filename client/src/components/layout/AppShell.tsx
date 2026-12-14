@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronsUpDown,
@@ -124,6 +125,15 @@ export function AppShell() {
       }>('/api/sync/status'),
     refetchInterval: (query) => (query.state.data?.isSyncing ? 2500 : 30_000),
   });
+
+  const googleAccountsQuery = useQuery({
+    queryKey: ['google-accounts'],
+    queryFn: () => apiFetch<{ accounts: { id: string; email: string; status: string }[] }>('/api/google-accounts'),
+    staleTime: 60_000,
+  });
+  const expiredAccounts = (googleAccountsQuery.data?.accounts ?? []).filter(
+    (a) => a.status === 'expired' || a.status === 'revoked',
+  );
 
   const triggerSyncMutation = useMutation({
     mutationFn: () => apiFetch('/api/sync/trigger', { method: 'POST', body: JSON.stringify({}) }),
@@ -560,6 +570,23 @@ export function AppShell() {
 
         <main className="flex-1 px-3 py-4 sm:px-5 sm:py-6 lg:px-8 pb-24 lg:pb-8">
           <div className="mx-auto w-full max-w-7xl space-y-5">
+            {expiredAccounts.length > 0 && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/60 bg-amber-100/70 px-4 py-3 text-sm text-amber-950"
+              >
+                <span className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    Google authorization expired for <strong>{expiredAccounts.map((a) => a.email).join(', ')}</strong>.
+                    Photos that aren&apos;t cached yet can&apos;t load until you reauthorize.
+                  </span>
+                </span>
+                <Button asChild size="sm">
+                  <Link to="/accounts">Reauthorize</Link>
+                </Button>
+              </div>
+            )}
             {pendingInvites.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
                 <span>

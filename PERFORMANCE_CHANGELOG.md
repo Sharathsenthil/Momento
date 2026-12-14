@@ -192,3 +192,11 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 - **Fix (3D turn missing after reload):** after a reload the next spread's thumbnails weren't loaded, so the turning leaf showed blank pages and the turn looked skipped. `bookImagePreload.ts` fetches + decodes thumbnails (retained, capped at 80); `goToSpread` now waits for the destination photos (max 2.5 s, "Open Book" shows a spinner meanwhile) before starting the turn. Book data arrival also preloads the first three spreads.
 - **Love theme:** `LoveThemeAtmosphere` adds a static SVG sakura tree (about 300 `<use>` blossoms, bottom-left, hidden below `md`) and falling petals (18, half on mobile), animated with transform/opacity only; hearts and orbs unchanged; still disabled under reduced motion.
 - **Not verified in a browser.**
+
+## Root cause of "Tap to retry" tiles: expired Google authorization (earlier guesses reverted)
+- The real cause was the Google refresh token being rejected (`invalid_grant`; consent screen in Testing mode expires tokens after 7 days), so cold thumbnails could not be fetched from Drive. Reauthorizing fixed it.
+- The earlier guesses (removing `priority` from grid tiles, lightening the sakura scene) were reverted: the grid is virtualized so eager loading only affects visible rows, and the sakura scene was not at fault.
+
+## Expired Google account warning banner
+- `AppShell` shows an amber banner above every page when any linked Google account is `expired`/`revoked`, with a Reauthorize button to `/accounts`. Reuses the existing `['google-accounts']` query (60 s stale time), so it adds one small request per minute at most.
+- **Not verified in a browser.**
