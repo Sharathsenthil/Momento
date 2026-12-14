@@ -53,7 +53,7 @@ const GROUND_PETALS = Array.from({ length: 40 }, () => ({
   rot: Math.floor(rnd() * 180),
   light: rnd() > 0.5,
 }));
-const FALLING_PETALS = Array.from({ length: 10 }, (_, i) => ({
+const FALLING_PETALS = Array.from({ length: 18 }, (_, i) => ({
   left: `${(i * 5.7 + rnd() * 4).toFixed(1)}%`,
   duration: 11 + rnd() * 9,
   delay: -rnd() * 20,
@@ -68,7 +68,7 @@ function SakuraTree() {
       aria-hidden="true"
       className="love-sakura-tree pointer-events-none absolute bottom-0 left-0 hidden h-[min(62vh,560px)] md:block opacity-85"
     >
-      <div className="absolute inset-0 -z-10 rounded-full" style={{ background: 'radial-gradient(closest-side, rgba(251,207,232,0.4), transparent)' }} />
+      <div className="absolute inset-0 -z-10 rounded-full bg-pink-200/40 blur-3xl" />
       <svg viewBox="-80 -60 1180 960" className="h-full w-auto overflow-visible" role="presentation">
         <defs>
           <linearGradient id="sk-trunk" x1="0" x2="1">
