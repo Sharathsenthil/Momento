@@ -143,12 +143,23 @@ async function fetchSizedDriveThumbnail(params: {
     ? { Authorization: `Bearer ${tokenRes.token}` }
     : {};
 
+  const isImageResponse = (res: Response | null): res is Response => {
+    if (!res || !res.ok) return false;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    return !ct.startsWith('text/') && !ct.includes('json');
+  };
+
   const fetchWithOptionalAuth = async (url: string): Promise<Response | null> => {
-    const authed = await fetch(url, { headers: authHeaders }).catch(() => null);
-    if (authed && authed.ok) return authed;
+    const authed = await fetch(url, {
+      headers: authHeaders,
+      signal: AbortSignal.timeout(12_000),
+    }).catch(() => null);
+    if (isImageResponse(authed)) return authed;
     if (tokenRes.token) {
-      const unauthed = await fetch(url).catch(() => null);
-      if (unauthed && unauthed.ok) return unauthed;
+      const unauthed = await fetch(url, {
+        signal: AbortSignal.timeout(12_000),
+      }).catch(() => null);
+      if (isImageResponse(unauthed)) return unauthed;
     }
     return null;
   };
@@ -250,7 +261,11 @@ router.get('/:id/thumbnail', async (req, res, next) => {
 
     for (const candidate of candidatePaths) {
       try {
-        await fsp.access(candidate);
+        const st = await fsp.stat(candidate);
+        if (!st.isFile() || st.size === 0) {
+          await fsp.rm(candidate, { force: true }).catch(() => undefined);
+          continue;
+        }
         res.setHeader('Content-Type', 'image/webp');
         res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
         res.sendFile(candidate);

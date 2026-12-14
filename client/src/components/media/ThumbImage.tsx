@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { refreshSessionIfNeeded } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 const THUMB_RETRY_DELAYS_MS = [1500, 4000, 9000];
@@ -48,7 +49,15 @@ export const ThumbImage = memo(function ThumbImage({
       setFailed(true);
       return;
     }
-    timerRef.current = window.setTimeout(() => setAttempt((a) => a + 1), THUMB_RETRY_DELAYS_MS[attempt]);
+    const delay = THUMB_RETRY_DELAYS_MS[attempt];
+    if (attempt === 0) {
+      void refreshSessionIfNeeded().then((refreshed) => {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => setAttempt((a) => a + 1), refreshed ? 100 : delay);
+      });
+      return;
+    }
+    timerRef.current = window.setTimeout(() => setAttempt((a) => a + 1), delay);
   };
 
   return (

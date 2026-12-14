@@ -22,6 +22,7 @@ function getCookie(name: string): string | undefined {
 }
 
 let refreshPromise: Promise<boolean> | null = null;
+let lastImageRefreshAt = 0;
 
 async function attemptRefresh(): Promise<boolean> {
   if (!refreshPromise) {
@@ -36,6 +37,19 @@ async function attemptRefresh(): Promise<boolean> {
       });
   }
   return refreshPromise;
+}
+
+/**
+ * Deduplicated, throttled session refresh for <img> / <video> elements that cannot
+ * intercept 401 responses directly like `apiFetch` does.
+ */
+export async function refreshSessionIfNeeded(): Promise<boolean> {
+  const now = Date.now();
+  if (now - lastImageRefreshAt < 15_000) {
+    return refreshPromise ?? false;
+  }
+  lastImageRefreshAt = now;
+  return attemptRefresh();
 }
 
 export async function apiFetch<T>(
