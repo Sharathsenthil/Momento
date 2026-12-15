@@ -9,8 +9,6 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthPage } from '@/pages/AuthPage';
 import { GalleryPage } from '@/pages/GalleryPage';
-import { AboutPage } from '@/pages/AboutPage';
-import { PrivacyPage } from '@/pages/PrivacyPage';
 
 const AlbumsPage = lazy(() => import('@/pages/AlbumsPage').then((m) => ({ default: m.AlbumsPage })));
 const AlbumDetailPage = lazy(() =>
@@ -118,8 +116,6 @@ export default function App() {
                 </PublicOnlyRoute>
               }
             />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/reset-password" element={<Navigate to="/login" replace />} />
 
             <Route

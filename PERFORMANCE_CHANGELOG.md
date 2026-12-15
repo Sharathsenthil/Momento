@@ -209,3 +209,6 @@ The container limit is 512 MB and includes child processes (ffmpeg, ExifTool/per
 
 ## Google Search Console verification file
 - Added static `client/public/googlec8c36fbf7b1ec2a7.html` (one line, served from the site root) to prove domain ownership for Google OAuth branding verification. Must stay deployed. No performance impact.
+
+## Static /about and /privacy pages (Google OAuth branding verification)
+- Google's checker reads raw HTML and saw the empty SPA shell for `/about` and `/privacy` (content only appeared after JS). Replaced the React `AboutPage`/`PrivacyPage` with plain static HTML in `client/public/about/` and `client/public/privacy/`, served directly by `express.static` (no JS, no API calls). Use the trailing-slash URLs (`/about/`, `/privacy/`). No performance impact.
